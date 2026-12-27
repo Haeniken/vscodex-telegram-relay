@@ -18,6 +18,7 @@ import i18n
 import settings
 from storage import Store
 from telegram_api import BotAPI, Telegram, keyboard
+from tests import ROOT
 
 
 def message(text, user, chat_type="private", **extra):
@@ -149,15 +150,14 @@ class Installer(unittest.TestCase):
             patch.object(sys, "version_info", SimpleNamespace(major=3, minor=10)),
             self.assertRaisesRegex(SystemExit, "Python 3.11 or newer"),
         ):
-            runpy.run_path(str(Path(__file__).with_name("install.py")))
+            runpy.run_path(str(ROOT / "install.py"))
 
     def test_isolated_install_and_upgrade(self):
-        root = Path(__file__).resolve().parent
         home = Path(self.enterContext(tempfile.TemporaryDirectory(dir="/tmp"))) / "home with spaces"
         home.mkdir()
         env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
         args = ["/usr/bin/python3", "-B", "install.py"]
-        missing = subprocess.run(args, cwd=root, env=env, capture_output=True, check=False)
+        missing = subprocess.run(args, cwd=ROOT, env=env, capture_output=True, check=False)
         self.assertNotEqual(missing.returncode, 0)
         self.assertIn(b"Codex extension", missing.stderr)
         cli = home / ".vscode-server/extensions/openai.chatgpt-1-linux-x64/bin/linux-x86_64/codex"
@@ -166,12 +166,12 @@ class Installer(unittest.TestCase):
         dest = home / ".local/share" / settings.APP
         config = home / ".config" / settings.APP / "config.toml"
         for attempt in range(2):
-            proc = subprocess.run(args, cwd=root, env=env, check=True, capture_output=True, text=True)
+            proc = subprocess.run(args, cwd=ROOT, env=env, check=True, capture_output=True, text=True)
             self.assertIn(json.dumps(str(dest / "vscode-bridge")), proc.stdout)
             self.assertTrue(os.access(dest / "vscode-bridge", os.X_OK))
             self.assertTrue((home / ".config/systemd/user" / (settings.APP + ".service")).is_file())
             self.assertFalse(any(dest.glob("test*")))
-            self.assertEqual((dest / "LICENSE").read_bytes(), (root / "LICENSE").read_bytes())
+            self.assertEqual((dest / "LICENSE").read_bytes(), (ROOT / "LICENSE").read_bytes())
             if attempt == 0:
                 self.assertFalse(config.exists())
                 config.write_text("unchanged")

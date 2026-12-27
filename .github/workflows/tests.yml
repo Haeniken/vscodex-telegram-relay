@@ -12,4 +12,4 @@ jobs:
         with:
           persist-credentials: false
       - name: Run isolated tests
-        run: /usr/bin/python3 -B -m unittest -v
+        run: /usr/bin/python3 -B -m unittest discover -s tests -t . -v

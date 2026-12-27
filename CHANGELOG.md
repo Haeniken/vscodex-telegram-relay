@@ -6,6 +6,7 @@
 
 ### 2026-12-28
 
+- Automated tests live in [`tests/`](tests/). The guides and GitHub Actions use the same discovery command.
 - [Telegram chat controls][pr2] by [Finidy07][contributor] added direct queue submission, draft recovery, per-chat controls, editable queues, model selection, new chats from **All**, photos, albums and text files.
 - [The same update][pr2] added private commands, optional forwarding of your VS Code messages, a single quota card, context compaction notices, Telegram tables and persistent sign-in expiry. The merge includes optional send confirmation and separate filters for reasoning summaries and progress.
 - [Code quality checks][lint] cover the relay, editor bridge and bundled QR generator. Regression tests cover background retries, observer shutdown, malformed responses and the installer’s Python version check.
@@ -23,6 +24,7 @@
 
 ### 28 декабря 2026
 
+- Автотесты перенесены в [`tests/`](tests/). В инструкциях и GitHub Actions используется одна команда запуска.
 - [Управление диалогами из Telegram][pr2] от [Finidy07][contributor] добавило прямую отправку в очередь, восстановление кнопок черновика, управление задачами, редактирование очереди, выбор модели, запуск из вкладки **Все**, фото, альбомы и текстовые файлы.
 - [В том же обновлении][pr2] появились команды в личном чате, пересылка своих сообщений из VS Code по выбору пользователя, единая карточка лимитов, уведомления о сжатии контекста и таблицы Telegram. Срок входа сохраняется после перезапуска. При слиянии добавлены подтверждение отправки по выбору пользователя и отдельные фильтры сводок рассуждений и хода работы.
 - [Проверка кода][lint] охватывает бота, адаптер редактора и встроенный генератор QR-кодов. Тесты проверяют повтор фоновых операций, завершение процесса наблюдения, некорректные ответы сервисов и проверку версии Python при установке.

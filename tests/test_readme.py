@@ -10,6 +10,7 @@ import ui
 from new_dialog import Picker
 from questions import Card
 from storage import Store
+from tests import ROOT
 
 
 class ButtonGuide(unittest.IsolatedAsyncioTestCase):
@@ -17,7 +18,7 @@ class ButtonGuide(unittest.IsolatedAsyncioTestCase):
         commands = {entry["command"] for entry in ui.bot_commands(totp_enabled=True)}
         for file in ("README.md", "README.ru.md"):
             with self.subTest(file=file):
-                guide = Path(__file__).with_name(file).read_text()
+                guide = (ROOT / file).read_text()
                 documented = set(re.findall(r"`/([a-z]+)(?=[ `])", guide))
                 self.assertLessEqual(commands, documented)
 
@@ -34,7 +35,7 @@ class ButtonGuide(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch("bot.active_sessions", return_value={"A": ("sock","task")}))
         for language, file in (("ru", "README.ru.md"), ("en", "README.md")):
             client.select_language(language)
-            guide = Path(__file__).with_name(file).read_text()
+            guide = (ROOT / file).read_text()
             if language == "en":
                 self.assertNotRegex(guide.replace("[Русский](README.ru.md)", ""), "[а-яА-ЯёЁ]")
             menus = [ui.HOME, ui.CONTROLS, ui.settings(store)[1], ui.controls(row, True)[1],

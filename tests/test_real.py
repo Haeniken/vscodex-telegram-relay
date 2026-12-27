@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from codex_link import Observer, executable, request
+from tests import ROOT
 
 
 class RecordingEditor(Observer):
@@ -97,7 +98,7 @@ base_url = "{url}"
 wire_api = "responses"
 requires_openai_auth = false
 """)
-        owner, observer = RecordingEditor(Path(__file__).resolve().with_name("vscode-bridge")), Observer(binary)
+        owner, observer = RecordingEditor(ROOT / "vscode-bridge"), Observer(binary)
         for client in (owner, observer):
             await client.open()
             self.addAsyncCleanup(client.close)
@@ -246,7 +247,7 @@ requires_openai_auth = false
         import bot
         import i18n
         from storage import Store
-        from test_attachments import PNG
+        from tests.test_attachments import PNG
 
         self.addCleanup(bot.Bot.select_language, i18n.language())
         self.enterContext(patch("codex_link.STATE", self.sock.parent.parent))

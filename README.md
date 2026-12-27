@@ -244,9 +244,11 @@ journalctl --user -u vscodex-telegram-relay.service -n 40 --no-pager
 
 ## Tests and linting
 
+Run these commands from the repository root. The first runs the test suite in [`tests/`](tests/). The second runs the optional Codex integration tests.
+
 ```bash
-/usr/bin/python3 -B -m unittest -v
-RUN_LOCAL_MOCK=1 /usr/bin/python3 -B -m unittest -v test_real
+/usr/bin/python3 -B -m unittest discover -s tests -t . -v
+RUN_LOCAL_MOCK=1 /usr/bin/python3 -B -m unittest -v tests.test_real
 ```
 
 The optional integration suite runs the bundled app server with temporary profiles and a loopback provider. It needs no personal bot token or paid model requests.

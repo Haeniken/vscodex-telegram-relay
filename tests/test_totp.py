@@ -283,7 +283,7 @@ class Access(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.session.remaining())
 
     async def test_pending_questions_after_relock(self):
-        from test_questions import FIELDS, request_input
+        from tests.test_questions import FIELDS, request_input
         self.clock.return_value = 1111111109
         await self.client.handle(self.message("/unlock 081804"))
         self.tg.send.return_value = 55

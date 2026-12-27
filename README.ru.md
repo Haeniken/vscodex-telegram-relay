@@ -244,9 +244,11 @@ journalctl --user -u vscodex-telegram-relay.service -n 40 --no-pager
 
 ## Тесты и проверка кода
 
+Выполните команды из корня репозитория. Первая запускает тесты из [`tests/`](tests/), вторая — дополнительные интеграционные тесты Codex.
+
 ```bash
-/usr/bin/python3 -B -m unittest -v
-RUN_LOCAL_MOCK=1 /usr/bin/python3 -B -m unittest -v test_real
+/usr/bin/python3 -B -m unittest discover -s tests -t . -v
+RUN_LOCAL_MOCK=1 /usr/bin/python3 -B -m unittest -v tests.test_real
 ```
 
 Дополнительные интеграционные тесты запускают комплектный сервер Codex с временными профилями и локальной заглушкой модели. Личный токен бота и платные запросы к модели для них не нужны.
