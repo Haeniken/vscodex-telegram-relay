@@ -13,6 +13,14 @@ from storage import Store
 
 
 class ButtonGuide(unittest.IsolatedAsyncioTestCase):
+    def test_registered_commands_in_both_guides(self):
+        commands = {entry["command"] for entry in ui.bot_commands(totp_enabled=True)}
+        for file in ("README.md", "README.ru.md"):
+            with self.subTest(file=file):
+                guide = Path(__file__).with_name(file).read_text()
+                documented = set(re.findall(r"`/([a-z]+)(?=[ `])", guide))
+                self.assertLessEqual(commands, documented)
+
     async def test_control_labels_in_both_guides(self):
         self.addCleanup(bot.Bot.select_language, i18n.language())
         store = Store(":memory:")
