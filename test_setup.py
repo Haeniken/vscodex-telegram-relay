@@ -171,6 +171,7 @@ class Installer(unittest.TestCase):
             self.assertTrue(os.access(dest / "vscode-bridge", os.X_OK))
             self.assertTrue((home / ".config/systemd/user" / (settings.APP + ".service")).is_file())
             self.assertFalse(any(dest.glob("test*")))
+            self.assertEqual((dest / "LICENSE").read_bytes(), (root / "LICENSE").read_bytes())
             if attempt == 0:
                 self.assertFalse(config.exists())
                 config.write_text("unchanged")
