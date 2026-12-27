@@ -183,7 +183,7 @@ class FormattingTest(unittest.TestCase):
         for phase, label in (("commentary", "💬 Ход работы"), ("final_answer", "✅ Ответ"),
                              ("partial_answer", "✍️ Промежуточный ответ")):
             with self.subTest(phase=phase):
-                turn = dict(id="1", items=[dict(type="agentMessage", phase=phase, text="Проверка **готова**")])
+                turn = {"id": "1", "items": [{"type": "agentMessage", "phase": phase, "text": "Проверка **готова**"}]}
                 key, raw = next(visible(turn))
                 text = ui.dialog_message({"title": "demo · " + topic}, raw)
                 spans = self.checked(text, f"{label}\n{topic}\n\nПроверка готова")

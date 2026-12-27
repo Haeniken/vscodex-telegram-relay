@@ -7,9 +7,8 @@ import re
 import ssl
 import time
 
-from settings import SetupError
 from formatting import format_parts, literal, rich_message
-
+from settings import SetupError
 
 logger = logging.getLogger(__name__)
 
@@ -220,7 +219,7 @@ class Telegram(BotAPI):
         if type(limit) is not int or limit <= 0:
             raise FileTooLarge()
         info = await self.call("getFile", file_id=file_id)
-        if not isinstance(info, dict):
+        if not isinstance(info, dict) or not info.get("file_path"):
             raise ValueError("Invalid file metadata")
         size = info.get("file_size")
         if size is not None:
@@ -228,7 +227,7 @@ class Telegram(BotAPI):
                 raise ValueError("Invalid file size")
             if size > limit:
                 raise FileTooLarge()
-        data = await self._transfer("download", self._file_bytes, info.get("file_path"), size or limit)
+        data = await self._transfer("download", self._file_bytes, info["file_path"], size or limit)
         if size is not None and len(data) != size:
             raise ValueError("Incomplete file")
         return data

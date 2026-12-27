@@ -1,8 +1,9 @@
+import asyncio
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import bot
-from storage import Store, visible, safe
+from storage import Store, safe, visible
 from telegram_api import Telegram, authorized, chunks
 
 
@@ -75,6 +76,29 @@ class Control(unittest.IsolatedAsyncioTestCase):
         await self.bot.handle({"callback_query":{"id":"a","from":{"id":123},
                              "message":msg(topic=topic,user=42),"data":data}})
 
+    async def test_periodic_retries_without_logging_private_data(self):
+        self.ob.reader = Mock()
+        self.ob.reader.done.return_value = False
+        self.ob.proc.returncode = None
+        worker = AsyncMock(side_effect=[TimeoutError("private"), TypeError("private"), None])
+        worker.__name__ = "worker"
+        sleep = AsyncMock(side_effect=[None, None, asyncio.CancelledError])
+        with (
+            patch("bot.asyncio.sleep", sleep),
+            self.assertLogs("bot", level="WARNING") as logs,
+            self.assertRaises(asyncio.CancelledError),
+        ):
+            await self.bot.periodic(worker, 5)
+        self.assertEqual(worker.await_count, 3)
+        self.assertEqual(len(logs.output), 2)
+        self.assertNotIn("private", str(logs.output))
+
+    async def test_periodic_stops_when_observer_closes(self):
+        self.ob.reader = Mock()
+        self.ob.reader.done.return_value = True
+        with self.assertRaisesRegex(RuntimeError, "Observer closed"):
+            await self.bot.periodic(AsyncMock(side_effect=ConnectionError), 5)
+
     async def test_steer_not_queue(self):
         self.store.put("confirm_send", True)
         binding = ("sock","tid1")
@@ -111,13 +135,13 @@ class Control(unittest.IsolatedAsyncioTestCase):
 
     async def test_no_import_or_duplicates(self):
         def turn(tid, text, age=0):
-            return {"id":tid,"startedAt":bot.now()-age,"items":[dict(type="agentMessage",text=text)]}
+            return {"id":tid,"startedAt":bot.now()-age,"items":[{"type": "agentMessage","text": text}]}
         data = [turn("a","before", 90), turn("old","old",300)]
         self.ob.turns.return_value = {"data":data}
         row = self.store.dialog("A")
         await self.bot.observe(row,True,bot.now())
         self.tg.send.assert_not_awaited()
-        data[0]["items"].append(dict(type="agentMessage",text="after"))
+        data[0]["items"].append({"type": "agentMessage","text": "after"})
         await self.bot.observe(row,False,bot.now())
         await self.bot.observe(row,False,bot.now())
         self.tg.send.assert_awaited_once()
@@ -207,8 +231,8 @@ class Control(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.bot.inbox.cards), 1)
 
     async def test_no_history_for_old_thread_reopened(self):
-        self.ob.turns.return_value={"data":[dict(id="old",startedAt=bot.now()-600,
-                        completedAt=bot.now()-500,items=[dict(type="agentMessage",text="past")])]}
+        self.ob.turns.return_value={"data":[{"id": "old","startedAt": bot.now()-600,
+                        "completedAt": bot.now()-500,"items": [{"type": "agentMessage","text": "past"}]}]}
         for _ in range(2):
             await self.bot.observe(self.store.dialog("A"),False,bot.now())
         self.tg.send.assert_not_awaited()
@@ -227,11 +251,11 @@ class Control(unittest.IsolatedAsyncioTestCase):
         # A service restart occurs before the first public response.
         relay = bot.Bot(self.tg, self.ob, self.store)
         turn = {"id":"live","items":[
-            dict(type="agentMessage", phase="commentary", text="До"),
-            dict(type="userMessage", content=[dict(type="text",text="проверь")]),
-            dict(type="reasoning", summary=["Сводка"]),
-            dict(type="agentMessage", phase="commentary", text="После"),
-            dict(type="agentMessage", phase="commentary", text="Ещё")]}
+            {"type": "agentMessage", "phase": "commentary", "text": "До"},
+            {"type": "userMessage", "content": [{"type": "text","text": "проверь"}]},
+            {"type": "reasoning", "summary": ["Сводка"]},
+            {"type": "agentMessage", "phase": "commentary", "text": "После"},
+            {"type": "agentMessage", "phase": "commentary", "text": "Ещё"}]}
         self.ob.turns.return_value = {"data":[turn]}
         for _ in range(2):
             await relay.observe(self.store.dialog("A"), False, bot.now())
@@ -262,14 +286,14 @@ class Control(unittest.IsolatedAsyncioTestCase):
         self.store.db.execute("UPDATE dialogs SET scanned=0")
         self.tg.send.return_value = 123
         self.ob.threads.return_value = {"data":[]}
-        turn = dict(id="t", startedAt=bot.now()-180, items=[])
+        turn = {"id": "t", "startedAt": bot.now()-180, "items": []}
         self.ob.turns.return_value = {"data":[turn]}
         live = {"A":("sock","t")}
         with patch("bot.active_sessions",AsyncMock(return_value=live)):
             await self.bot.scan()
             live.clear()
             await self.bot.scan()
-            turn["items"].append(dict(type="agentMessage",phase="final_answer",text="Финал"))
+            turn["items"].append({"type": "agentMessage","phase": "final_answer","text": "Финал"})
             await self.bot.scan()
             await self.bot.scan()
         self.tg.send.assert_awaited_once()
@@ -280,10 +304,10 @@ class Control(unittest.IsolatedAsyncioTestCase):
         self.store.put("initialized",True)
         started = bot.now()
         def page(tid, cursor=None):
-            return {"data":[dict(id=tid,startedAt=started,items=[
-                dict(type="agentMessage",phase="final_answer",text=tid)])]}
+            return {"data":[{"id": tid,"startedAt": started,"items": [
+                {"type": "agentMessage","phase": "final_answer","text": tid}]}]}
         self.ob.turns.side_effect = page
-        self.ob.threads.return_value = {"data":[dict(id=i, updatedAt=started, source="vscode")
+        self.ob.threads.return_value = {"data":[{"id": i, "updatedAt": started, "source": "vscode"}
                                                   for i in ("B","A")]}
         self.tg.send.side_effect = [bot.ApiError({"error_code":500}), 103, 104]
         with patch("bot.active_sessions",AsyncMock(return_value={})):
@@ -317,6 +341,7 @@ class Control(unittest.IsolatedAsyncioTestCase):
 
     async def test_locate_avoids_ambiguous_window_or_duplicate_resume(self):
         from pathlib import Path
+
         import codex_link
         paths = [Path("/test/1.sock"),Path("/test/2.sock")]
         loaded = {}
@@ -340,8 +365,8 @@ class Control(unittest.IsolatedAsyncioTestCase):
         for tid, topic, title, text, label in (("A",9,"Пример А","Готово.","✅ Ответ"),
                                                  ("B",10,"Пример Б","Продолжить?","🟠 Вопрос от Codex")):
             self.store.remember(tid, "demo · " + title, bot.now())
-            turn = dict(id=tid,startedAt=bot.now(),items=[
-                dict(type="agentMessage",phase="final_answer",text=text)])
+            turn = {"id": tid,"startedAt": bot.now(),"items": [
+                {"type": "agentMessage","phase": "final_answer","text": text}]}
             self.ob.turns.return_value = {"data":[turn]}
             await self.bot.observe(self.store.dialog(tid),False,bot.now())
             event = self.tg.send.await_args
@@ -356,8 +381,9 @@ class Control(unittest.IsolatedAsyncioTestCase):
             self.assertIn(f"\n{title}\n\n{text}",format_parts(recent.args[1])[0][0])
 
     async def test_cold_editor_is_distinct_from_rejection_and_wrong_project(self):
-        import codex_link
         from pathlib import Path
+
+        import codex_link
         known, reason = [], "project"
         async def rpc(path, msg):
             if msg["op"] == "list":

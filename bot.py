@@ -1,8 +1,6 @@
 #!/usr/bin/python3
 """Private, button-driven Telegram companion for VS Code in WSL."""
 import asyncio
-from dataclasses import dataclass
-from datetime import datetime
 import fcntl
 import http.client
 import json
@@ -14,28 +12,50 @@ import signal
 import ssl
 import sys
 import time
+from dataclasses import dataclass
+from datetime import datetime
 
-from codex_link import (STATE, Observer, Rejected, active_sessions, active_compactions,
-                        editor_status, live_action, ensure_loaded, message_input, supports_attachments)
 import attachments
-from uploads import Uploads
-import limits
 import i18n
-from i18n import tr
-from storage import (PAGE_SIZE, Store, name, safe, visible, public_items, fingerprint, after_steer,
-                     from_relay, preview_title, input_digest)
-from formatting import literal
-import ui
+import limits
 import new_dialog
-from questions import Inbox
-from chat_controls import ChatControls
-from queue_editor import QueueEditor
-from queue_ops import ChatQueue
-from ui import HOME, PANEL, CONTROLS
-from telegram_api import Telegram, ApiError, authorized
 import settings
 import totp
-
+import ui
+from chat_controls import ChatControls
+from codex_link import (
+    STATE,
+    Observer,
+    Rejected,
+    active_compactions,
+    active_sessions,
+    editor_status,
+    ensure_loaded,
+    live_action,
+    message_input,
+    supports_attachments,
+)
+from formatting import literal
+from i18n import tr
+from questions import Inbox
+from queue_editor import QueueEditor
+from queue_ops import ChatQueue
+from storage import (
+    PAGE_SIZE,
+    Store,
+    after_steer,
+    fingerprint,
+    from_relay,
+    input_digest,
+    name,
+    preview_title,
+    public_items,
+    safe,
+    visible,
+)
+from telegram_api import ApiError, Telegram, authorized
+from ui import CONTROLS, HOME, PANEL
+from uploads import Uploads
 
 logger = logging.getLogger(__name__)
 
@@ -505,7 +525,7 @@ class Bot:
                     await self.session.run(op)
             except Exception as e:
                 if self.codex.reader.done() or self.codex.proc.returncode is not None:
-                    raise RuntimeError("Observer closed") from None
+                    raise RuntimeError("Observer closed") from e
                 logger.warning("%s failed (%s), will retry", op.__name__, type(e).__name__)
             await asyncio.sleep(seconds)
 
@@ -1372,4 +1392,4 @@ if __name__ == "__main__":
     except Exception as err:
         code = err.code if isinstance(err, ApiError) else None
         logger.error("Service stopped (%s %s)", type(err).__name__, code or "")
-        sys.exit(78 if code in (401, 403, 409) else 1)
+        raise SystemExit(78 if code in (401, 403, 409) else 1) from err

@@ -1,11 +1,10 @@
 import json
 import unittest
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from limits import render, update
 
-
-RESET = int(datetime(2000, 1, 1, tzinfo=timezone.utc).timestamp())
+RESET = int(datetime(2000, 1, 1, tzinfo=UTC).timestamp())
 NOW = RESET - 100
 
 

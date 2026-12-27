@@ -153,6 +153,13 @@ class FileTransport(unittest.IsolatedAsyncioTestCase):
             await self.client.download_file("id", 4)
         self.https.assert_not_called()
 
+    async def test_missing_download_metadata_never_starts_transfer(self):
+        for info in (None, [], {}, {"file_path": ""}):
+            self.client.call = AsyncMock(return_value=info)
+            with self.assertRaisesRegex(ValueError, "Invalid file metadata"):
+                await self.client.download_file("id", 4)
+        self.https.assert_not_called()
+
     async def test_only_retry_download_before_request_and_never_log_the_url(self):
         self.client.call = AsyncMock(return_value={"file_path": self.path})
         self.conn.connect.side_effect = [ssl.SSLEOFError(), TimeoutError(), None]

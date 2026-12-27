@@ -22,10 +22,12 @@
 #
 
 from __future__ import annotations
-import collections, itertools, re
-from collections.abc import Sequence
-from typing import Callable, Dict, List, Optional, Tuple, Union
 
+import collections
+import itertools
+import re
+from collections.abc import Callable, Sequence
+from typing import ClassVar
 
 # ---- QR Code symbol class ----
 
@@ -54,12 +56,12 @@ class QrCode:
 		Unicode code points (not UTF-16 code units) if the low error correction level is used. The smallest possible
 		QR Code version is automatically chosen for the output. The ECC level of the result may be higher than the
 		ecl argument if it can be done without increasing the version."""
-		segs: List[QrSegment] = QrSegment.make_segments(text)
+		segs: list[QrSegment] = QrSegment.make_segments(text)
 		return QrCode.encode_segments(segs, ecl)
 
 
 	@staticmethod
-	def encode_binary(data: Union[bytes,Sequence[int]], ecl: QrCode.Ecc) -> QrCode:
+	def encode_binary(data: bytes | Sequence[int], ecl: QrCode.Ecc) -> QrCode:
 		"""Returns a QR Code representing the given binary data at the given error correction level.
 		This function always encodes using the binary segment mode, not any text mode. The maximum number of
 		bytes allowed is 2953. The smallest possible QR Code version is automatically chosen for the output.
@@ -87,7 +89,7 @@ class QrCode:
 		# Find the minimal version number to use
 		for version in range(minversion, maxversion + 1):
 			datacapacitybits: int = QrCode._get_num_data_codewords(version, ecl) * 8  # Number of data bits available
-			datausedbits: Optional[int] = QrSegment.get_total_bits(segs, version)
+			datausedbits: int | None = QrSegment.get_total_bits(segs, version)
 			if (datausedbits is not None) and (datausedbits <= datacapacitybits):
 				break  # This version number is found to be suitable
 			if version >= maxversion:  # All versions in the range could not fit the given data
@@ -152,15 +154,15 @@ class QrCode:
 
 	# The modules of this QR Code (False = light, True = dark).
 	# Immutable after constructor finishes. Accessed through get_module().
-	_modules: List[List[bool]]
+	_modules: list[list[bool]]
 
 	# Indicates function modules that are not subjected to masking. Discarded when constructor finishes.
-	_isfunction: List[List[bool]]
+	_isfunction: list[list[bool]]
 
 
 	# ---- Constructor (low level) ----
 
-	def __init__(self, version: int, errcorlvl: QrCode.Ecc, datacodewords: Union[bytes,Sequence[int]], msk: int) -> None:
+	def __init__(self, version: int, errcorlvl: QrCode.Ecc, datacodewords: bytes | Sequence[int], msk: int) -> None:
 		"""Creates a new QR Code with the given version number,
 		error correction level, data codeword bytes, and mask number.
 		This is a low-level API that most users should not use directly.
@@ -244,9 +246,9 @@ class QrCode:
 		self._draw_finder_pattern(3, self._size - 4)
 
 		# Draw numerous alignment patterns
-		alignpatpos: List[int] = self._get_alignment_pattern_positions()
+		alignpatpos: list[int] = self._get_alignment_pattern_positions()
 		numalign: int = len(alignpatpos)
-		skips: Sequence[Tuple[int,int]] = ((0, 0), (0, numalign - 1), (numalign - 1, 0))
+		skips: Sequence[tuple[int,int]] = ((0, 0), (0, numalign - 1), (numalign - 1, 0))
 		for i in range(numalign):
 			for j in range(numalign):
 				if (i, j) not in skips:  # Don't draw on the three finder corners
@@ -269,7 +271,7 @@ class QrCode:
 		assert bits >> 15 == 0
 
 		# Draw first copy
-		for i in range(0, 6):
+		for i in range(6):
 			self._set_function_module(8, i, _get_bit(bits, i))
 		self._set_function_module(8, 7, _get_bit(bits, 6))
 		self._set_function_module(8, 8, _get_bit(bits, 7))
@@ -278,7 +280,7 @@ class QrCode:
 			self._set_function_module(14 - i, 8, _get_bit(bits, i))
 
 		# Draw second copy
-		for i in range(0, 8):
+		for i in range(8):
 			self._set_function_module(self._size - 1 - i, 8, _get_bit(bits, i))
 		for i in range(8, 15):
 			self._set_function_module(8, self._size - 15 + i, _get_bit(bits, i))
@@ -350,7 +352,7 @@ class QrCode:
 		shortblocklen: int = rawcodewords // numblocks
 
 		# Split data into blocks and append ECC to each block
-		blocks: List[bytes] = []
+		blocks: list[bytes] = []
 		rsdiv: bytes = QrCode._reed_solomon_compute_divisor(blockecclen)
 		k: int = 0
 		for i in range(numblocks):
@@ -415,7 +417,7 @@ class QrCode:
 		This is used by the automatic mask choice algorithm to find the mask pattern that yields the lowest score."""
 		result: int = 0
 		size: int = self._size
-		modules: List[List[bool]] = self._modules
+		modules: list[list[bool]] = self._modules
 
 		# Adjacent modules in row having same color, and finder-like patterns
 		for y in range(size):
@@ -475,7 +477,7 @@ class QrCode:
 
 	# ---- Private helper functions ----
 
-	def _get_alignment_pattern_positions(self) -> List[int]:
+	def _get_alignment_pattern_positions(self) -> list[int]:
 		"""Returns an ascending list of positions of alignment patterns for this version number.
 		Each position is in the range [0,177), and are used on both the x and y axes.
 		This could be implemented as lookup table of 40 variable-length lists of integers."""
@@ -486,7 +488,7 @@ class QrCode:
 			numalign: int = ver // 7 + 2
 			step: int = 26 if (ver == 32) else \
 				(ver * 4 + numalign * 2 + 1) // (numalign * 2 - 2) * 2
-			result: List[int] = [(self._size - 7 - i * step) for i in range(numalign - 1)] + [6]
+			result: list[int] = [(self._size - 7 - i * step) for i in range(numalign - 1)] + [6]
 			return list(reversed(result))
 
 
@@ -675,7 +677,7 @@ class QrSegment:
 	# ---- Static factory functions (mid level) ----
 
 	@staticmethod
-	def make_bytes(data: Union[bytes,Sequence[int]]) -> QrSegment:
+	def make_bytes(data: bytes | Sequence[int]) -> QrSegment:
 		"""Returns a segment representing the given binary data encoded in byte mode.
 		All input byte lists are acceptable. Any text string can be converted to
 		UTF-8 bytes (s.encode("UTF-8")) and encoded as a byte mode segment."""
@@ -717,7 +719,7 @@ class QrSegment:
 
 
 	@staticmethod
-	def make_segments(text: str) -> List[QrSegment]:
+	def make_segments(text: str) -> list[QrSegment]:
 		"""Returns a new mutable list of zero or more segments to represent the given Unicode text string.
 		The result may use various segment modes and switch modes to optimize the length of the bit stream."""
 
@@ -779,7 +781,7 @@ class QrSegment:
 	_numchars: int
 
 	# The data bits of this segment. Accessed through get_data().
-	_bitdata: List[int]
+	_bitdata: list[int]
 
 
 	# ---- Constructor (low level) ----
@@ -805,14 +807,14 @@ class QrSegment:
 		"""Returns the character count field of this segment."""
 		return self._numchars
 
-	def get_data(self) -> List[int]:
+	def get_data(self) -> list[int]:
 		"""Returns a new copy of the data bits of this segment."""
 		return list(self._bitdata)  # Make defensive copy
 
 
 	# Package-private function
 	@staticmethod
-	def get_total_bits(segs: Sequence[QrSegment], version: int) -> Optional[int]:
+	def get_total_bits(segs: Sequence[QrSegment], version: int) -> int | None:
 		"""Calculates the number of bits needed to encode the given segments at
 		the given version. Returns a non-negative number if successful. Otherwise
 		returns None if a segment has too many characters to fit its length field."""
@@ -834,7 +836,7 @@ class QrSegment:
 	_ALPHANUMERIC_REGEX: re.Pattern = re.compile(r"[A-Z0-9 $%*+./:-]*")
 
 	# Dictionary of "0"->0, "A"->10, "$"->37, etc.
-	_ALPHANUMERIC_ENCODING_TABLE: Dict[str,int] = {ch: i for (i, ch) in enumerate("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:")}
+	_ALPHANUMERIC_ENCODING_TABLE: ClassVar[dict[str, int]] = {ch: i for (i, ch) in enumerate("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:")}
 
 
 	# ---- Public helper enumeration ----
@@ -843,10 +845,10 @@ class QrSegment:
 		"""Describes how a segment's data bits are interpreted. Immutable."""
 
 		_modebits: int  # The mode indicator bits, which is a uint4 value (range 0 to 15)
-		_charcounts: Tuple[int,int,int]  # Number of character count bits for three different version ranges
+		_charcounts: tuple[int,int,int]  # Number of character count bits for three different version ranges
 
 		# Private constructor
-		def __init__(self, modebits: int, charcounts: Tuple[int,int,int]):
+		def __init__(self, modebits: int, charcounts: tuple[int,int,int]):
 			self._modebits = modebits
 			self._charcounts = charcounts
 
@@ -906,4 +908,3 @@ class DataTooLongError(ValueError):
 	- Change the text or binary data to be shorter.
 	- Change the text to fit the character set of a particular segment mode (e.g. alphanumeric).
 	- Propagate the error upward to the caller/user."""
-	pass

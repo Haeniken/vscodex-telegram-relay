@@ -1,11 +1,11 @@
 """Codex quota snapshots. Store only window details keyed by limitId and slot."""
 
-from datetime import datetime, timezone
 import hashlib
+from datetime import UTC, datetime
 
 from i18n import tr
 
-DISPLAY_TZ = timezone.utc
+DISPLAY_TZ = UTC
 _SLOTS = {"primary": ("Основное окно", "Primary window"),
           "secondary": ("Дополнительное окно", "Secondary window")}
 
@@ -87,9 +87,9 @@ def read_snapshot(previous: dict, response: dict, now: int) -> tuple[dict, list[
             current = _window(bucket.get(slot), old)
             if current is None:
                 continue
-            if old and old["reset"] and current["reset"]:
-                if current["reset"] <= now and current["reset"] < old["reset"]:
-                    continue  # Late update for an already expired window.
+            if (old and old["reset"] and current["reset"]
+                    and current["reset"] <= now and current["reset"] < old["reset"]):
+                continue  # Late update for an already expired window.
             received = True
             state.setdefault(key, {})[slot] = current
             if not old or old["minutes"] != current["minutes"]:

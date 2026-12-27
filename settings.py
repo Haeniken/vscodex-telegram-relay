@@ -1,12 +1,12 @@
 """Private per-user configuration. This module never reads secrets at import time."""
-from dataclasses import dataclass
 import json
 import os
-from pathlib import Path
 import re
 import stat
 import tempfile
 import tomllib
+from dataclasses import dataclass
+from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 APP = "vscodex-telegram-relay"

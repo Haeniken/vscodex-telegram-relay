@@ -11,7 +11,6 @@ from i18n import tr
 from storage import fingerprint, public_items
 from telegram_api import ApiError
 
-
 logger = logging.getLogger(__name__)
 
 

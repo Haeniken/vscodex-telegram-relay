@@ -1,15 +1,14 @@
 """Private routing and delivery state. No Telegram drafts or Codex transcripts."""
 import hashlib
 import json
-from pathlib import Path
 import re
 import sqlite3
 import time
+from pathlib import Path
 
-from i18n import tr
-from formatting import literal
 from attachments import TEXT_PREFIX, text_filename
-
+from formatting import literal
+from i18n import tr
 
 PAGE_SIZE = 10
 

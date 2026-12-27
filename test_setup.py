@@ -3,11 +3,14 @@ import contextlib
 import io
 import json
 import os
-from pathlib import Path
+import runpy
 import secrets
 import subprocess
+import sys
 import tempfile
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import configure
@@ -51,7 +54,7 @@ class Setup(unittest.IsolatedAsyncioTestCase):
         user = 7
         def call(method, **params):
             if method == "getMe":
-                return dict(id=8, username="bot_8", is_bot=True, has_topics_enabled=True)
+                return {"id": 8, "username": "bot_8", "is_bot": True, "has_topics_enabled": True}
             if method == "getWebhookInfo":
                 return {}
             self.assertEqual(method, "getUpdates")
@@ -99,7 +102,7 @@ class Setup(unittest.IsolatedAsyncioTestCase):
     async def test_verified_username_webhook_and_topic_mode(self):
         tg = Telegram(None, 1)
         name = "bot_" + secrets.token_hex(4)
-        me = dict(id=8, username=name, is_bot=True, has_topics_enabled=True)
+        me = {"id": 8, "username": name, "is_bot": True, "has_topics_enabled": True}
         for identity, webhook, expected in ((me, {}, 9), (me, {"url":"set"}, 8),
                                             ({**me, "has_topics_enabled":False}, {}, 8)):
             tg.call = AsyncMock(side_effect=[identity,webhook])
@@ -141,13 +144,20 @@ class Setup(unittest.IsolatedAsyncioTestCase):
 
 
 class Installer(unittest.TestCase):
+    def test_installer_reports_unsupported_python(self):
+        with (
+            patch.object(sys, "version_info", SimpleNamespace(major=3, minor=10)),
+            self.assertRaisesRegex(SystemExit, "Python 3.11 or newer"),
+        ):
+            runpy.run_path(str(Path(__file__).with_name("install.py")))
+
     def test_isolated_install_and_upgrade(self):
         root = Path(__file__).resolve().parent
         home = Path(self.enterContext(tempfile.TemporaryDirectory(dir="/tmp"))) / "home with spaces"
         home.mkdir()
-        env = dict(HOME=str(home), PATH="/usr/bin:/bin")
+        env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
         args = ["/usr/bin/python3", "-B", "install.py"]
-        missing = subprocess.run(args, cwd=root, env=env, capture_output=True)
+        missing = subprocess.run(args, cwd=root, env=env, capture_output=True, check=False)
         self.assertNotEqual(missing.returncode, 0)
         self.assertIn(b"Codex extension", missing.stderr)
         cli = home / ".vscode-server/extensions/openai.chatgpt-1-linux-x64/bin/linux-x86_64/codex"

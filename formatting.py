@@ -1,9 +1,8 @@
 """Small Markdown subset for Telegram. A link can also have a bold label."""
+import re
 from bisect import bisect_right
 from itertools import accumulate
-import re
 from urllib.parse import urlsplit
-
 
 _SPECIAL = re.compile(r"([\\*#>`\[+\-])")
 _INLINE = re.compile(
@@ -14,7 +13,7 @@ _INLINE = re.compile(
 )
 _FENCE = re.compile(r"(?m)^ {0,3}`{3}[ \t]*([\w#+.-]{0,32})[ \t]*\r?$")
 _CELL_MARKER = re.compile(r"\\.|`[^`\r\n]*`|\|")
-_HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", re.I)
+_HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", re.IGNORECASE)
 
 
 def literal(text: str) -> str:

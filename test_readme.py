@@ -1,15 +1,15 @@
 """Verify the documented control names against the actual buttons in both languages."""
-from pathlib import Path
 import re
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import bot
 import i18n
+import ui
 from new_dialog import Picker
 from questions import Card
 from storage import Store
-import ui
 
 
 class ButtonGuide(unittest.IsolatedAsyncioTestCase):
@@ -41,14 +41,14 @@ class ButtonGuide(unittest.IsolatedAsyncioTestCase):
             form = Picker("A", Path("test.sock"), [], model={"displayName":"Example"}, effort="high", text="test")
             await form.render(tg,2)
             menus.append(tg.panel.await_args.args[2])
-            card = Card("A", "task", [dict(title="?", options=[])], ("sock","task"))
+            card = Card("A", "task", [{"title": "?", "options": []}], ("sock","task"))
             menus.append(card.format()[1])
             card.answers.append("ok")
             menus.append(card.format()[1][:1])
             card.binding = None
             menus.append(card.format()[1][:1])
-            turn = dict(id=language, startedAt=bot.now(), items=[
-                dict(type="agentMessage", phase="final_answer", text="Continue?")])
+            turn = {"id": language, "startedAt": bot.now(), "items": [
+                {"type": "agentMessage", "phase": "final_answer", "text": "Continue?"}]}
             client.codex.turns.return_value = {"data": [turn]}
             tg.send.return_value = 42
             await client.observe(row, False, bot.now())

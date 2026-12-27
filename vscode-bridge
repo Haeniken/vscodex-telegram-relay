@@ -4,7 +4,6 @@ import base64
 import hashlib
 import json
 import os
-from pathlib import Path
 import queue
 import re
 import secrets
@@ -18,6 +17,7 @@ import sys
 import threading
 import time
 import uuid
+from pathlib import Path
 
 MAX_LINE = 1024 * 1024   # Larger editor frames pass through without JSON decoding.
 MAX_REQUEST = 65536
@@ -323,9 +323,9 @@ class Bridge:
                       and isinstance(thread, str) and isinstance(params.get("turnId"), str)
                       and self.active.get(thread) == params["turnId"]
                       and type(params.get("isBlocking")) is bool and valid_questions(params.get("questions"))):
-                    self.questions[rid] = dict(key=secrets.token_hex(8), threadId=thread,
-                                               turnId=params["turnId"], questions=params["questions"],
-                                               isBlocking=params["isBlocking"])
+                    self.questions[rid] = {"key": secrets.token_hex(8), "threadId": thread,
+                                               "turnId": params["turnId"], "questions": params["questions"],
+                                               "isBlocking": params["isBlocking"]}
                 if isinstance(thread, str) and isinstance(turn, dict):
                     tid = turn.get("id")
                     if method == "turn/started" and isinstance(tid, str) and tid:

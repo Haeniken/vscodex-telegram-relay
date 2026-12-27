@@ -1,18 +1,17 @@
 """Offline authenticator and session tests with the public RFC 6238 test key."""
 import asyncio
 import base64
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import bot
 import i18n
 import settings
+import totp
 from storage import Store
 from telegram_api import BotAPI, Telegram
-import totp
-
 
 KEY = base64.b32encode(b"12345678901234567890").decode()
 
@@ -257,9 +256,9 @@ class Access(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.client.ready)
         self.assertTrue(self.session.remaining())
         job = AsyncMock()
-        with patch("bot.asyncio.sleep", side_effect=asyncio.CancelledError):
-            with self.assertRaises(asyncio.CancelledError):
-                await self.client.periodic(job, 4)
+        with (patch("bot.asyncio.sleep", side_effect=asyncio.CancelledError),
+              self.assertRaises(asyncio.CancelledError)):
+            await self.client.periodic(job, 4)
         job.assert_awaited_once()
 
     async def test_no_stale_actions_during_unlock_and_immediate_lock(self):
@@ -362,9 +361,9 @@ class Access(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("sensitive", str(self.tg.mock_calls))
         for fn in (self.client.scan, self.client.compactions, self.client.quota, self.client.refresh_names,
                    self.client.retry_loads, self.client.inbox.poll):
-            with patch("bot.asyncio.sleep", side_effect=asyncio.CancelledError):
-                with self.assertRaises(asyncio.CancelledError):
-                    await self.client.periodic(fn, 1)
+            with (patch("bot.asyncio.sleep", side_effect=asyncio.CancelledError),
+                  self.assertRaises(asyncio.CancelledError)):
+                await self.client.periodic(fn, 1)
         self.assertFalse(self.editor.mock_calls)
         self.tg.rename.assert_not_awaited()
 
@@ -374,4 +373,4 @@ class Access(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await BotAPI(None).call("deleteMessage", chat_id=1, message_id=5)
             await transport.call("deleteMessage", chat_id=1, message_id=5)
-            self.assertEqual(send.await_args.args[2], dict(chat_id=123, message_id=5))
+            self.assertEqual(send.await_args.args[2], {"chat_id": 123, "message_id": 5})

@@ -8,7 +8,7 @@ import ui
 from formatting import format_parts
 from limits import bars
 from storage import Store, visible
-from telegram_api import Telegram, ApiError
+from telegram_api import ApiError, Telegram
 
 
 class Rotation(unittest.IsolatedAsyncioTestCase):

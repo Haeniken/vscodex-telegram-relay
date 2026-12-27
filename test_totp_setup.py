@@ -1,13 +1,13 @@
 """Exercise the local authenticator wizard with an isolated home and no network."""
 import base64
 import contextlib
-from dataclasses import replace
 import fcntl
 import io
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from dataclasses import replace
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -93,9 +93,10 @@ class Enrollment(unittest.IsolatedAsyncioTestCase):
         terminal = io.TextIOWrapper(io.BytesIO(), encoding="ascii", write_through=True)
         self.addCleanup(terminal.close)
         self.hidden.side_effect = KeyboardInterrupt
-        with contextlib.redirect_stdout(terminal), patch.object(terminal, "isatty", return_value=True):
-            with self.assertRaises(KeyboardInterrupt):
-                await configure.configure("enable")
+        with (contextlib.redirect_stdout(terminal),
+              patch.object(terminal, "isatty", return_value=True),
+              self.assertRaises(KeyboardInterrupt)):
+            await configure.configure("enable")
         output = terminal.buffer.getvalue().decode("ascii")
         self.assertIn(self.secret, output)
         self.assertTrue(output.endswith("\x1b[?1049l"))
@@ -163,7 +164,7 @@ class Enrollment(unittest.IsolatedAsyncioTestCase):
         await configure.configure("enable", 3)
         self.hidden.return_value = "100001:replacement"
         for bot, owner in ((9, 7), (8, 6), (8, 7)):
-            self.api.side_effect = [dict(id=bot, username="bot", is_bot=True, has_topics_enabled=True), {}]
+            self.api.side_effect = [{"id": bot, "username": "bot", "is_bot": True, "has_topics_enabled": True}, {}]
             self.confirm.side_effect = ["en", "y"]
             with patch("configure.pair", return_value=(owner, 12)):
                 if (bot, owner) == (8, 7):

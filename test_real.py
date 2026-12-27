@@ -3,10 +3,10 @@ import asyncio
 import base64
 import json
 import os
-from pathlib import Path
 import tempfile
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from codex_link import Observer, executable, request
@@ -637,7 +637,7 @@ requires_openai_auth = false
                       if effort in m["efforts"] and effort != m["defaultEffort"]]
         self.assertTrue(candidates, "Expected a non-default model and reasoning level")
         model, effort = candidates[0]
-        params = dict(op="new", threadId=self.thread, text="selection_mock", model=model, effort=effort)
+        params = {"op": "new", "threadId": self.thread, "text": "selection_mock", "model": model, "effort": effort}
         for invalid in ({"model": "not-in-the-catalog"}, {"effort": "unsupported-effort"}):
             rejected = await request(self.sock, {**params, **invalid})
             self.assertEqual(rejected, {"ok": False, "error": "unavailable"})

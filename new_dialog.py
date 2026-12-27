@@ -1,16 +1,16 @@
 """Model and effort selection, scoped to one private topic and VS Code process."""
-from dataclasses import dataclass, field
-from pathlib import Path
 import secrets
 import time
+from dataclasses import dataclass, field
+from pathlib import Path
 
 import attachments
 from codex_link import Rejected, project_sources, project_window, request
 from formatting import literal
 from i18n import tr
 from storage import name, preview_title, safe
-from ui import CONTROLS, shorten, label
 from telegram_api import ApiError
+from ui import CONTROLS, label, shorten
 
 PAGE_SIZE = 9
 TTL = 600

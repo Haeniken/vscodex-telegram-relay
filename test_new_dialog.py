@@ -1,17 +1,16 @@
 """Drive the private Telegram flow without real users, credentials or model traffic."""
-from pathlib import Path
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import bot
 from storage import Store
 from telegram_api import keyboard
 
-
 WINDOW = Path("/test/123.sock")
 MODELS = [
-    dict(model="a", displayName="Model A", efforts=["low", "high"], defaultEffort="low"),
-    dict(model="b", displayName="Model B", efforts=["medium"], defaultEffort="medium")
+    {"model": "a", "displayName": "Model A", "efforts": ["low", "high"], "defaultEffort": "low"},
+    {"model": "b", "displayName": "Model B", "efforts": ["medium"], "defaultEffort": "medium"}
 ]
 
 

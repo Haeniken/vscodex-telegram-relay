@@ -3,10 +3,10 @@ import asyncio
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import stat
 import uuid
+from pathlib import Path
 
 from settings import STATE, SetupError
 
@@ -96,7 +96,7 @@ class Observer:
         key = self.index
         reply = self.pending[key] = asyncio.get_running_loop().create_future()
         try:
-            self.proc.stdin.write(json.dumps(dict(id=key, method=method, params=params)).encode() + b"\n")
+            self.proc.stdin.write(json.dumps({"id": key, "method": method, "params": params}).encode() + b"\n")
             await self.proc.stdin.drain()
             return await asyncio.wait_for(reply, 20)
         finally:
@@ -124,13 +124,15 @@ class Observer:
         # Five full image submissions fit below the 64 MiB stdio frame limit.
         for _ in range(200):
             page = await self._call("thread/queue/list", threadId=thread, limit=5, cursor=cursor)
-            if not isinstance(page, dict) or not isinstance(page.get("data"), list):
-                raise ValueError("Invalid queue page")
-            for item in page["data"]:
+            match page:
+                case {"data": list() as items}:
+                    cursor = page.get("nextCursor")
+                case _:
+                    raise ValueError("Invalid queue page")
+            for item in items:
                 if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not item["id"]:
                     raise ValueError("Invalid queue item")
                 result.append(item)
-            cursor = page.get("nextCursor")
             if cursor is None:
                 return result
             if not isinstance(cursor, str) or not cursor.strip() or cursor in cursors:

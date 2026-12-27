@@ -1,14 +1,13 @@
 """Synthetic VS Code events, local in-memory routing, and mocked Telegram/bridge I/O."""
 import json
-from pathlib import Path
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import bot
-from formatting import format_parts
 import questions as q
+from formatting import format_parts
 from storage import Store
-
 
 TID, TURN, TOPIC, MID = "thread-A", "turn-A", 19, 51
 OWNER, BOT = 123, 42
@@ -170,7 +169,7 @@ class Questions(unittest.IsolatedAsyncioTestCase):
     async def test_long_options_use_numbers_and_keep_full_answers(self):
         long_text = "Установить библиотеку в окружение проекта без внешних команд"
         options = ["Да", long_text, "Написать [другой] ответ"]
-        field = dict(title="Как поступить?", options=options, descriptions={"Да": "Сразу"})
+        field = {"title": "Как поступить?", "options": options, "descriptions": {"Да": "Сразу"}}
         card = q.Card(TID, TURN, [field], BINDING)
         await self.inbox.show(card)
         text, rows = card.format()
@@ -188,7 +187,7 @@ class Questions(unittest.IsolatedAsyncioTestCase):
     def test_short_options_stay_readable_and_wide_options_use_numbers(self):
         for option in ("Первая строка\nВторая строка", "漢" * 12, "🙂" * 12):
             self.assertTrue(q.long_option(option))
-        card = q.Card(TID, TURN, [dict(title="Готово?", options=["Да", "Нет"])])
+        card = q.Card(TID, TURN, [{"title": "Готово?", "options": ["Да", "Нет"]}])
         text, rows = card.format()
         self.assertNotIn("Да", text)
         self.assertEqual([row[0][0] for row in rows[:2]], ["1.  Да", "2.  Нет"])

@@ -17,7 +17,7 @@ class ViewsLanguage(unittest.TestCase):
     def setUp(self):
         self.addCleanup(switch, i18n.language())
         switch("en")
-        self.row = dict(title="proj · Пример", muted=False, tid="t")
+        self.row = {"title": "proj · Пример", "muted": False, "tid": "t"}
 
     def test_existing_references_and_actions_survive_switches(self):
         store = Mock(max_topics=7)

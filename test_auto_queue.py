@@ -178,6 +178,13 @@ class AutoQueue(unittest.IsolatedAsyncioTestCase):
         await self.client.refresh_tickets()
         self.tg.call.assert_awaited_once_with("deleteMessage", message_id=55)
 
+    async def test_queue_listing_rejects_invalid_pages(self):
+        stub = AsyncMock()
+        for page in (None, [], {}, {"data": None}, {"data": "invalid"}):
+            stub._call.return_value = page
+            with self.assertRaisesRegex(ValueError, "Invalid queue page"):
+                await Observer.queued(stub, "A")
+
     async def test_queue_listing_follows_pages_and_rejects_bad_cursors(self):
         stub = AsyncMock()
         stub._call.side_effect = [

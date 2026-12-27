@@ -20,7 +20,7 @@ class FormLanguage(IsolatedAsyncioTestCase):
         switch("en")
 
     async def test_picker_switches_language_without_changing_request(self):
-        model = dict(displayName="Модель А", model="demo", efforts=["high"], defaultEffort="high")
+        model = {"displayName": "Модель А", "model": "demo", "efforts": ["high"], "defaultEffort": "high"}
         form = new_dialog.Picker("chat", Path("mock.sock"), [model])
         tg = AsyncMock()
         tg.panel.return_value = 1
@@ -54,7 +54,7 @@ class FormLanguage(IsolatedAsyncioTestCase):
         self.assertIn("Создать и запустить", (await render())[1])
 
     async def test_card_keeps_question_choices_and_answer(self):
-        field = dict(id="color", title="Цвет?", options=["Синий"], descriptions={"Синий": "Пример"})
+        field = {"id": "color", "title": "Цвет?", "options": ["Синий"], "descriptions": {"Синий": "Пример"}}
         card = questions.Card("chat", "turn", [field], (Path("mock.sock"), "turn"), "mock", True)
         text, rows = card.format()
         self.assertIn("waiting for your reply", text)
@@ -73,7 +73,7 @@ class FormLanguage(IsolatedAsyncioTestCase):
             self.assertEqual(rpc.await_args.args[1]["answers"], {"color": "Синий"})
 
     async def test_queue_labels_and_stale_status(self):
-        fields = [dict(title="Что проверить?", options=None)]
+        fields = [{"title": "Что проверить?", "options": None}]
         card = questions.Card("chat", "turn", fields, answers=["Пример"])
         self.assertEqual(card.format()[1][0][0][0], "Add to queue")
         bot = AsyncMock()
@@ -84,7 +84,7 @@ class FormLanguage(IsolatedAsyncioTestCase):
         bot.codex.enqueue.assert_not_awaited()
 
     def test_numbered_choices_share_the_same_callback_in_both_languages(self):
-        field = dict(title="Pick one", options=["No", "Keep both files and create a backup"])
+        field = {"title": "Pick one", "options": ["No", "Keep both files and create a backup"]}
         card = questions.Card("chat", "turn", [field])
         english = card.format()[1][0]
         self.assertEqual([label for label, key in english], ["Option 1", "Option 2"])

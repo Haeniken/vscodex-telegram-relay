@@ -1,16 +1,15 @@
 """Private question cards. Never turn permissions, credentials or tools into buttons."""
-from dataclasses import dataclass, field
 import json
 import secrets
 import time
 import unicodedata
+from dataclasses import dataclass, field
 
-
-from codex_link import STATE, active_sessions, live_action, request, Rejected
+from codex_link import STATE, Rejected, active_sessions, live_action, request
 from formatting import literal
 from i18n import tr
 from storage import safe
-from ui import shorten, CONTROLS
+from ui import CONTROLS, shorten
 
 OPEN = "<send_user_message_question_reply>"
 CLOSE = "</send_user_message_question_reply>"
@@ -241,9 +240,9 @@ class Inbox:
                 fields = []
                 for q in raw["questions"]:
                     choices = q.get("options") or []
-                    fields.append(dict(id=q["id"], title=q["question"], free=q["isOther"] or not choices,
-                                       options=[o["label"] for o in choices],
-                                       descriptions={o["label"]: o["description"] for o in choices}))
+                    fields.append({"id": q["id"], "title": q["question"], "free": q["isOther"] or not choices,
+                                       "options": [o["label"] for o in choices],
+                                       "descriptions": {o["label"]: o["description"] for o in choices}})
                 card = Card(tid, turn, fields, (path, turn), raw["key"], raw["isBlocking"], event=key)
                 store.mark(tid, key, await self.show(card))
 

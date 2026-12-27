@@ -2,12 +2,13 @@
 """Offline, user-local installer. Never changes VS Code settings or starts a service."""
 import json
 import os
-from pathlib import Path
 import platform
 import sys
 import tempfile
+from pathlib import Path
 
-if sys.version_info < (3, 11):
+# Report an unsupported interpreter before importing modules that require Python 3.11.
+if (sys.version_info.major, sys.version_info.minor) < (3, 11):
     sys.exit("Python 3.11 or newer is required.")
 
 import settings

@@ -3,7 +3,6 @@
 import argparse
 import asyncio
 import base64
-from dataclasses import replace
 import fcntl
 import getpass
 import os
@@ -12,14 +11,15 @@ import shutil
 import sys
 import time
 import warnings
+from dataclasses import replace
 
-import settings
 import i18n
+import settings
 import totp
 from i18n import tr
-from storage import Store
 from settings import SetupError
-from telegram_api import BotAPI, ApiError, authorized
+from storage import Store
+from telegram_api import ApiError, BotAPI, authorized
 
 
 async def pair(api, challenge):
@@ -211,5 +211,6 @@ if __name__ == "__main__":
         sys.exit(tr("Откройте интерактивный терминал для скрытого ввода.",
                     "Open an interactive terminal for hidden input."))
     except Exception as exc:
-        sys.exit(tr(f"Ошибка привязки ({type(exc).__name__}). Проверьте сеть и права на файлы.",
-                    f"Pairing failed ({type(exc).__name__}). Check network access and file permissions."))
+        message = tr(f"Ошибка привязки ({type(exc).__name__}). Проверьте сеть и права на файлы.",
+                     f"Pairing failed ({type(exc).__name__}). Check network access and file permissions.")
+        raise SystemExit(message) from exc
