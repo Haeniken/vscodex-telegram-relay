@@ -55,6 +55,22 @@ class Controls(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(action(rows, "model"), "model")
         return action(rows, "halt")
 
+    async def test_no_visible_toolbar_skips_editor_but_clears_retired_buttons(self):
+        quick = self.client.quick
+        await quick.refresh()
+        quick.attach("A", 9, 40, [])
+        quick.attach("A", 9, 41, [])
+        self.db.db.execute("UPDATE dialogs SET muted=1 WHERE tid='A'")
+        await quick.refresh()
+        self.active.assert_not_awaited()
+        self.editor.queued.assert_not_awaited()
+        self.tg.clear_buttons.assert_awaited_once_with(40)
+        self.db.db.execute("UPDATE dialogs SET muted=0 WHERE tid='A'")
+        await quick.refresh()
+        self.active.assert_awaited_once()
+        self.editor.queued.assert_awaited_once_with("A")
+        self.tg.clear_buttons.assert_awaited_once_with(40)
+
     async def test_quick_stop_once_same_message_same_topic_same_task(self):
         halt = await self.attach()
         await self.tap(halt, mid=40)

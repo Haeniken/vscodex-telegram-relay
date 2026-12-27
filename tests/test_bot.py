@@ -280,6 +280,22 @@ class Control(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.store.get("follow:A"))
         self.ob.enqueue.assert_not_awaited()
 
+    async def test_unchanged_scan_only_writes_the_checkpoint_and_still_delivers(self):
+        self.ob.threads.return_value = {"data": []}
+        turn = {"id": "t", "startedAt": bot.now(), "items": []}
+        self.ob.turns.return_value = {"data": [turn]}
+        self.tg.send.return_value = 123
+        with patch("bot.active_sessions", return_value={"A": ("sock", "t")}):
+            await self.bot.scan(initial=True)
+            changes = self.store.db.total_changes
+            await self.bot.scan()
+            self.assertEqual(self.store.db.total_changes - changes, 1)
+            turn["items"].append({"type": "agentMessage", "phase": "final_answer", "text": "Done"})
+            await self.bot.scan()
+            await self.bot.scan()
+        self.tg.send.assert_awaited_once()
+        self.assertIn("Done", self.tg.send.await_args.args[1])
+
     async def test_final_after_turn_stops_with_lagging_index(self):
         self.store.put("initialized", True)
         self.store.put("head:A", "t")

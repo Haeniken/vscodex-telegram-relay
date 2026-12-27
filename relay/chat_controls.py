@@ -106,10 +106,11 @@ class ChatControls:
     async def refresh(self):
         if not self.bot.s.get("relay", True):
             return
-        self.update(await codex_link.active_sessions())
         rows = [r for r in self.bot.s.recent(bound=True) if not r["muted"] and
                 self.bot.s.get("toolbar:" + r["tid"])]
-        await asyncio.gather(*(self.count(row["tid"]) for row in rows))
+        if rows:
+            self.update(await codex_link.active_sessions())
+            await asyncio.gather(*(self.count(row["tid"]) for row in rows))
         for row in rows:
             tid = row["tid"]
             key = "toolbar:" + tid

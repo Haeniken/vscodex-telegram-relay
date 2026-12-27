@@ -379,9 +379,11 @@ class Bot:
                                 getattr(exc, "code", ""))
                 continue
             self.retry_scan.pop(tid, None)
-            self.s.db.execute("UPDATE dialogs SET scanned=? WHERE tid=?", (updated, tid))
+            if scanned != updated:
+                self.s.db.execute("UPDATE dialogs SET scanned=? WHERE tid=?", (updated, tid))
         self.s.put("last_scan", stamp)
-        self.s.put("initialized", True)
+        if new_store:
+            self.s.put("initialized", True)
 
     def show_update(self, item):
         kind = item.get("type")
@@ -473,7 +475,9 @@ class Bot:
                     self.s.put("follow:" + tid, None)
             if since and not seeded:
                 self.s.put("user_head:" + tid, [since, turn["id"]])
-            self.s.put("head:" + tid, turn["id"])
+            if head != turn["id"]:
+                head = turn["id"]
+                self.s.put("head:" + tid, head)
 
     async def compactions(self):
         for tid, key in (await active_compactions(self.compactions_since)).items():
