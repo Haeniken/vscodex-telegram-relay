@@ -3,9 +3,8 @@ import unittest
 from unittest.mock import AsyncMock
 
 import bot
-import i18n
-import new_dialog
-from storage import Store, preview_title
+from relay import i18n, new_dialog
+from relay.storage import Store, preview_title
 
 
 class TopicTitles(unittest.IsolatedAsyncioTestCase):

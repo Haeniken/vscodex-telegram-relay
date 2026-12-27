@@ -3,8 +3,8 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 import bot
-import i18n
-from storage import Store
+from relay import i18n
+from relay.storage import Store
 
 
 class LanguageFlow(unittest.IsolatedAsyncioTestCase):

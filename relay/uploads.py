@@ -2,10 +2,9 @@
 import re
 import time
 
-import attachments
-import new_dialog
-from i18n import tr
-from queue_editor import PROMPT
+from relay import attachments, new_dialog
+from relay.i18n import tr
+from relay.queue_editor import PROMPT
 
 
 class Uploads:

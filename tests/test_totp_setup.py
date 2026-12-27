@@ -12,10 +12,9 @@ from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import configure
-import i18n
-import settings
-from storage import Store
-from telegram_api import BotAPI
+from relay import i18n, settings
+from relay.storage import Store
+from relay.telegram_api import BotAPI
 
 
 class Enrollment(unittest.IsolatedAsyncioTestCase):
@@ -103,7 +102,7 @@ class Enrollment(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(settings.TOTP_SECRET.exists())
 
     def test_qr_modules_and_quiet_zone_fit_standard_terminal(self):
-        from vendor.qrcodegen import QrCode
+        from relay.vendor.qrcodegen import QrCode
         uri = f"otpauth://totp/Relay:1234567890?secret={self.secret}&issuer=Relay"
         qr = QrCode.encode_text(uri, QrCode.Ecc.MEDIUM)
         rows = configure.render_qr(uri).splitlines()

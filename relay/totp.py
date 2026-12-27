@@ -7,7 +7,7 @@ import re
 import time
 from pathlib import Path
 
-import settings
+from relay import settings
 
 MAX_FAILURES = 5
 

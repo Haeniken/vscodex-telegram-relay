@@ -8,7 +8,7 @@ import stat
 import uuid
 from pathlib import Path
 
-from settings import STATE, SetupError
+from relay.settings import STATE, SetupError
 
 
 class Rejected(Exception):

@@ -3,8 +3,8 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 import bot
-from storage import Store, safe, visible
-from telegram_api import Telegram, authorized, chunks
+from relay.storage import Store, safe, visible
+from relay.telegram_api import Telegram, authorized, chunks
 
 
 def msg(topic=9, user=123, chat=123, kind="private"):
@@ -27,7 +27,7 @@ class Privacy(unittest.IsolatedAsyncioTestCase):
         t = Telegram("mock", 123)
         async def local(fn, *args):
             return fn(*args)
-        with patch("telegram_api.asyncio.to_thread", local), patch.object(t, "_post", return_value={}) as send:
+        with patch("relay.telegram_api.asyncio.to_thread", local), patch.object(t, "_post", return_value={}) as send:
             await t.call("sendMessage", chat_id=-999, text="ignore")
             self.assertEqual(send.call_args.args[1]["chat_id"], 123)
             with self.assertRaises(ValueError):
@@ -57,7 +57,7 @@ class Privacy(unittest.IsolatedAsyncioTestCase):
 class Control(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         # A scan can reach the question inbox even when no questions exist.
-        for module in ("codex_link", "questions"):
+        for module in ("relay.codex_link", "relay.questions"):
             state = self.enterContext(patch(module + ".STATE"))
             (state / "bridge").glob.return_value = []
         self.enterContext(patch("asyncio.open_unix_connection", side_effect=AssertionError("unexpected IPC")))
@@ -220,7 +220,7 @@ class Control(unittest.IsolatedAsyncioTestCase):
         ]}
         self.ob.turns.return_value = {"data": [turn]}
         self.tg.send.return_value = 90
-        with patch("questions.active_sessions", AsyncMock(return_value={})):
+        with patch("relay.questions.active_sessions", AsyncMock(return_value={})):
             await self.bot.observe(self.store.dialog("A"), False, bot.now())
         sent = self.tg.send.await_args_list
         self.assertEqual(len(sent), 3)
@@ -238,7 +238,7 @@ class Control(unittest.IsolatedAsyncioTestCase):
         self.tg.send.assert_not_awaited()
 
     async def test_first_after_steer_is_audible_reply_and_records_receipt(self):
-        from formatting import format_parts
+        from relay.formatting import format_parts
         self.tg.send.return_value = 121
         self.store.remember("A", "demo · Пример **А**", 1)
         binding = ("mock", "live")
@@ -342,7 +342,7 @@ class Control(unittest.IsolatedAsyncioTestCase):
     async def test_locate_avoids_ambiguous_window_or_duplicate_resume(self):
         from pathlib import Path
 
-        import codex_link
+        from relay import codex_link
         paths = [Path("/test/1.sock"),Path("/test/2.sock")]
         loaded = {}
         def request(path, data):
@@ -351,7 +351,7 @@ class Control(unittest.IsolatedAsyncioTestCase):
             if data["op"] == "locate":
                 return {"ok":True,"status": loaded.get(path,"notLoaded")}
             self.fail("unexpected resume")
-        with patch("codex_link.STATE") as state, patch("codex_link.request", side_effect=request):
+        with patch("relay.codex_link.STATE") as state, patch("relay.codex_link.request", side_effect=request):
             (state / "bridge").glob.return_value = paths
             self.assertEqual(await codex_link.ensure_loaded("B"), "ambiguous")
             loaded[paths[1]] = "idle"
@@ -360,7 +360,7 @@ class Control(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await codex_link.ensure_loaded("B"), "ambiguous")
 
     async def test_parallel_topic_names_for_answers_questions_and_history(self):
-        from formatting import format_parts
+        from relay.formatting import format_parts
         self.tg.send.return_value = 333
         for tid, topic, title, text, label in (("A",9,"Пример А","Готово.","✅ Ответ"),
                                                  ("B",10,"Пример Б","Продолжить?","🟠 Вопрос от Codex")):
@@ -383,14 +383,14 @@ class Control(unittest.IsolatedAsyncioTestCase):
     async def test_cold_editor_is_distinct_from_rejection_and_wrong_project(self):
         from pathlib import Path
 
-        import codex_link
+        from relay import codex_link
         known, reason = [], "project"
         async def rpc(path, msg):
             if msg["op"] == "list":
                 return {"active": {}, "known": known}
             self.assertEqual(msg["op"], "locate")
             return {"ok":False, "error":reason}
-        with patch("codex_link.STATE") as state, patch("codex_link.request", side_effect=rpc):
+        with patch("relay.codex_link.STATE") as state, patch("relay.codex_link.request", side_effect=rpc):
             (state / "bridge").glob.return_value = [Path("/test/1.sock")]
             self.assertEqual(await codex_link.ensure_loaded("B"), "cold")
             known.append("A")

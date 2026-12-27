@@ -5,8 +5,8 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import bot
-import i18n
-from storage import Store
+from relay import i18n
+from relay.storage import Store
 
 
 class Feedback(unittest.IsolatedAsyncioTestCase):
@@ -25,7 +25,7 @@ class Feedback(unittest.IsolatedAsyncioTestCase):
         self.client = bot.Bot(self.tg, self.editor, self.store)
         self.client.home = 7
         self.row = self.store.dialog("A")
-        self.bridge = self.enterContext(patch("codex_link.STATE"))
+        self.bridge = self.enterContext(patch("relay.codex_link.STATE"))
         (self.bridge / "bridge").glob.return_value = []
 
     async def test_confirmation_during_slow_resume_then_edit_once(self):
@@ -82,11 +82,11 @@ class Feedback(unittest.IsolatedAsyncioTestCase):
         await self.client.buttons(7, None, "active")
         self.assertIn("offline", self.tg.panel.await_args.args[1])
         (self.bridge / "bridge").glob.return_value = [Path("one.sock")]
-        with patch("codex_link.request", return_value={"active": {}}):
+        with patch("relay.codex_link.request", return_value={"active": {}}):
             await self.client.buttons(7, None, "active")
             self.assertIn("No active tasks", self.tg.panel.await_args.args[1])
         (self.bridge / "bridge").glob.return_value = [Path("one.sock"), Path("two.sock")]
-        with patch("codex_link.request", side_effect=[{"active": {"A": "turn"}}, TimeoutError()]):
+        with patch("relay.codex_link.request", side_effect=[{"active": {"A": "turn"}}, TimeoutError()]):
             await self.client.buttons(7, None, "active")
             self.assertIn("Some VS Code windows", self.tg.panel.await_args.args[1])
         self.editor.turns.side_effect = self.editor.queued.side_effect = TimeoutError()

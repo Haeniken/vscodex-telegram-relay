@@ -5,8 +5,8 @@ from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
 import bot
-import i18n
-from storage import Store
+from relay import i18n
+from relay.storage import Store
 
 WINDOW = Path("/mock/editor")
 PROJECT = "/srv/demo"
@@ -34,10 +34,10 @@ class TopicStart(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch("bot.active_sessions", return_value={}))
         self.enterContext(patch("bot.ensure_loaded", return_value="idle"))
         self.enterContext(patch("asyncio.open_unix_connection", side_effect=AssertionError("unexpected IPC")))
-        self.sources = self.enterContext(patch("new_dialog.project_sources",
+        self.sources = self.enterContext(patch("relay.new_dialog.project_sources",
                                                return_value={PROJECT: ("base", WINDOW)}))
-        self.enterContext(patch("new_dialog.project_window", return_value=WINDOW))
-        self.rpc = self.enterContext(patch("new_dialog.request", side_effect=self.request))
+        self.enterContext(patch("relay.new_dialog.project_window", return_value=WINDOW))
+        self.rpc = self.enterContext(patch("relay.new_dialog.request", side_effect=self.request))
         self.models = [MODEL]
 
     async def request(self, window, packet):

@@ -1,9 +1,9 @@
 """Private Telegram views. Callback data uses local IDs, never dialog text."""
 from datetime import datetime
 
-import limits
-from formatting import literal
-from i18n import tr
+from relay import limits
+from relay.formatting import literal
+from relay.i18n import tr
 
 HOME = []
 PANEL = []

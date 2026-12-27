@@ -1,16 +1,41 @@
-"""Verify the documented control names against the actual buttons in both languages."""
+"""Check documentation paths and localized Telegram controls."""
 import re
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
+from urllib.parse import urlsplit
 
 import bot
-import i18n
-import ui
-from new_dialog import Picker
-from questions import Card
-from storage import Store
+from relay import i18n, ui
+from relay.new_dialog import Picker
+from relay.questions import Card
+from relay.storage import Store
 from tests import ROOT
+
+
+class DocumentationPaths(unittest.TestCase):
+    def test_local_links(self):
+        for file in ("README.md", "README.ru.md", "CHANGELOG.md"):
+            document = ROOT / file
+            for link in re.findall(r"\]\(([^)]+)\)", document.read_text()):
+                url = urlsplit(link)
+                if url.scheme or url.netloc:
+                    continue
+                with self.subTest(file=file, link=link):
+                    target = ROOT / url.path if url.path else document
+                    self.assertTrue(target.exists(), link)
+                    if url.fragment:
+                        headings = re.findall(r"^#+ +(.+)$", target.read_text(), re.MULTILINE)
+                        anchors = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
+                        self.assertIn(url.fragment, anchors)
+
+    def test_matching_commands(self):
+        def examples(file):
+            return re.findall(r"^```bash\n(.*?)^```", (ROOT / file).read_text(), re.MULTILINE | re.DOTALL)
+
+        commands = examples("README.md")
+        self.assertTrue(commands)
+        self.assertEqual(commands, examples("README.ru.md"))
 
 
 class ButtonGuide(unittest.IsolatedAsyncioTestCase):

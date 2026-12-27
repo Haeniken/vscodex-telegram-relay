@@ -6,10 +6,9 @@ from unittest.mock import AsyncMock, patch
 from zoneinfo import ZoneInfo
 
 import bot
-import i18n
-import limits
-from storage import Store
-from telegram_api import ApiError, Telegram
+from relay import i18n, limits
+from relay.storage import Store
+from relay.telegram_api import ApiError, Telegram
 
 
 def snapshot(used, reset=3600):

@@ -13,13 +13,11 @@ import time
 import warnings
 from dataclasses import replace
 
-import i18n
-import settings
-import totp
-from i18n import tr
-from settings import SetupError
-from storage import Store
-from telegram_api import ApiError, BotAPI, authorized
+from relay import i18n, settings, totp
+from relay.i18n import tr
+from relay.settings import SetupError
+from relay.storage import Store
+from relay.telegram_api import ApiError, BotAPI, authorized
 
 
 async def pair(api, challenge):
@@ -54,7 +52,7 @@ def confirm(prompt):
 
 
 def render_qr(uri):
-    from vendor.qrcodegen import QrCode
+    from relay.vendor.qrcodegen import QrCode
     qr = QrCode.encode_text(uri, QrCode.Ecc.MEDIUM)
     rows = []
     # Out-of-bounds modules are white. Leave four modules clear on each side.

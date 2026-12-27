@@ -4,12 +4,12 @@ import time
 from copy import deepcopy
 from dataclasses import dataclass, field
 
-from attachments import TEXT_PREFIX
-from codex_link import Rejected
-from formatting import literal
-from i18n import tr
-from storage import user_text
-from ui import shorten
+from relay.attachments import TEXT_PREFIX
+from relay.codex_link import Rejected
+from relay.formatting import literal
+from relay.i18n import tr
+from relay.storage import user_text
+from relay.ui import shorten
 
 PAGE = 5
 TTL = 600

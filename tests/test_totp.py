@@ -7,11 +7,9 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import bot
-import i18n
-import settings
-import totp
-from storage import Store
-from telegram_api import BotAPI, Telegram
+from relay import i18n, settings, totp
+from relay.storage import Store
+from relay.telegram_api import BotAPI, Telegram
 
 KEY = base64.b32encode(b"12345678901234567890").decode()
 
@@ -289,10 +287,10 @@ class Access(unittest.IsolatedAsyncioTestCase):
         self.tg.send.return_value = 55
         state = MagicMock()
         (state / "bridge").glob.return_value = [Path("/mock/window.sock")]
-        self.enterContext(patch("questions.STATE", state))
+        self.enterContext(patch("relay.questions.STATE", state))
         raw = dict(request_input(), threadId="A")
-        rpc = self.enterContext(patch("questions.request", return_value={"pending": [raw]}))
-        self.enterContext(patch("questions.active_sessions", return_value={"A": ("sock", "turn")}))
+        rpc = self.enterContext(patch("relay.questions.request", return_value={"pending": [raw]}))
+        self.enterContext(patch("relay.questions.active_sessions", return_value={"A": ("sock", "turn")}))
         turn = {"id": "turn", "startedAt": bot.now(), "items": [
             {"type": "agentMessage", "questions": FIELDS}]}
         self.editor.turns.return_value = {"data": [turn]}
@@ -334,7 +332,7 @@ class Access(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(call.args[1]["op"] == "questions" for call in rpc.await_args_list))
 
         # Both questions close in VS Code while the session is expired.
-        from questions import structured_reply
+        from relay.questions import structured_reply
         rpc.return_value = {"pending": []}
         reply = structured_reply("example", FIELDS, ["one", "two"])
         turn["items"].append({"type": "userMessage", "content": [{"type": "text", "text": reply}]})
@@ -369,7 +367,7 @@ class Access(unittest.IsolatedAsyncioTestCase):
 
     async def test_deletion_is_owner_only(self):
         transport = Telegram(None, 123)
-        with patch("telegram_api.asyncio.to_thread", AsyncMock(return_value=True)) as send:
+        with patch("relay.telegram_api.asyncio.to_thread", AsyncMock(return_value=True)) as send:
             with self.assertRaises(ValueError):
                 await BotAPI(None).call("deleteMessage", chat_id=1, message_id=5)
             await transport.call("deleteMessage", chat_id=1, message_id=5)

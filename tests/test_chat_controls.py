@@ -3,10 +3,9 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 import bot
-import codex_link
-import i18n
-from storage import Store, public_items
-from telegram_api import ApiError, Telegram, keyboard
+from relay import codex_link, i18n
+from relay.storage import Store, public_items
+from relay.telegram_api import ApiError, Telegram, keyboard
 
 
 def entry(key, text="hello"):
@@ -30,10 +29,10 @@ class Controls(unittest.IsolatedAsyncioTestCase):
         self.tg.panel.return_value = 71
         self.editor.queued.return_value = [entry("one"), entry("two")]
         self.client = bot.Bot(self.tg, self.editor, self.db)
-        self.active = self.enterContext(patch("codex_link.active_sessions", return_value={"A": ("sock", "t1")}))
+        self.active = self.enterContext(patch("relay.codex_link.active_sessions", return_value={"A": ("sock", "t1")}))
         self.enterContext(patch("bot.active_sessions", self.active))
-        self.rpc = self.enterContext(patch("codex_link.request", return_value={"ok": True}))
-        self.start = self.enterContext(patch("queue_ops.resume_queue", return_value="ok"))
+        self.rpc = self.enterContext(patch("relay.codex_link.request", return_value={"ok": True}))
+        self.start = self.enterContext(patch("relay.queue_ops.resume_queue", return_value="ok"))
         self.load = self.enterContext(patch("bot.ensure_loaded", return_value="idle"))
 
     def message(self, mid, topic=9, sender=123):
@@ -198,8 +197,8 @@ class Controls(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.client.queue.paused("A"))
 
     async def test_old_bridge_and_uncertain_start_never_resubmit(self):
-        with patch("codex_link.ensure_loaded", return_value="idle"), \
-                patch("codex_link.project_window", return_value="sock"):
+        with patch("relay.codex_link.ensure_loaded", return_value="idle"), \
+                patch("relay.codex_link.project_window", return_value="sock"):
             info = {"known": ["A"], "active": {}, "canResumeQueue": True}
             self.rpc.return_value = info
             snapshot = self.client.queue.snapshot([entry("one")])

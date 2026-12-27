@@ -5,11 +5,11 @@ import time
 import unicodedata
 from dataclasses import dataclass, field
 
-from codex_link import STATE, Rejected, active_sessions, live_action, request
-from formatting import literal
-from i18n import tr
-from storage import safe
-from ui import CONTROLS, shorten
+from relay.codex_link import STATE, Rejected, active_sessions, live_action, request
+from relay.formatting import literal
+from relay.i18n import tr
+from relay.storage import safe
+from relay.ui import CONTROLS, shorten
 
 OPEN = "<send_user_message_question_reply>"
 CLOSE = "</send_user_message_question_reply>"

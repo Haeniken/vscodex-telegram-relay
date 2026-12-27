@@ -4,9 +4,8 @@ from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
 import bot
-import codex_link
-import i18n
-from storage import Store, visible
+from relay import codex_link, i18n
+from relay.storage import Store, visible
 
 
 class Compactions(unittest.IsolatedAsyncioTestCase):
@@ -22,13 +21,13 @@ class Compactions(unittest.IsolatedAsyncioTestCase):
         self.client.compactions_since = 1000
         self.item = {"itemId": "one", "turnId": "T", "startedAtMs": 1001}
         self.windows = {Path("first.sock"): {"active": {"A": "T"}, "compactions": {"A": self.item}}}
-        state = self.enterContext(patch("codex_link.STATE"))
+        state = self.enterContext(patch("relay.codex_link.STATE"))
         (state / "bridge").glob.side_effect = lambda _: list(self.windows)
 
         async def rpc(path, payload):
             self.assertEqual(payload, {"op": "list"})
             return self.windows[path]
-        self.enterContext(patch("codex_link.request", side_effect=rpc))
+        self.enterContext(patch("relay.codex_link.request", side_effect=rpc))
 
     async def test_one_notification_per_item_even_after_changing_windows(self):
         await self.client.compactions()

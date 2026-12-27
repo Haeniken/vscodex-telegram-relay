@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-import codex_link
+from relay import codex_link
 
 
 def thread(tid, cwd, **extra):
@@ -14,7 +14,7 @@ class ProjectSources(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.a, self.b = Path("a.sock"), Path("b.sock")
         self.windows = {self.a: [], self.b: []}
-        state = self.enterContext(patch("codex_link.STATE"))
+        state = self.enterContext(patch("relay.codex_link.STATE"))
         (state / "bridge").glob.return_value = [self.a, self.b]
         self.observer = AsyncMock()
         self.observer.threads.return_value = {"data": []}
@@ -25,7 +25,7 @@ class ProjectSources(unittest.IsolatedAsyncioTestCase):
                 raise TimeoutError()
             return {"known": self.windows[path]}
 
-        self.enterContext(patch("codex_link.request", side_effect=rpc))
+        self.enterContext(patch("relay.codex_link.request", side_effect=rpc))
 
     async def test_recent_unique_source_per_full_project_path(self):
         self.windows[self.a] = ["old", "new", "other"]

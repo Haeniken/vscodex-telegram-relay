@@ -6,9 +6,9 @@ import sqlite3
 import time
 from pathlib import Path
 
-from attachments import TEXT_PREFIX, text_filename
-from formatting import literal
-from i18n import tr
+from relay.attachments import TEXT_PREFIX, text_filename
+from relay.formatting import literal
+from relay.i18n import tr
 
 PAGE_SIZE = 10
 

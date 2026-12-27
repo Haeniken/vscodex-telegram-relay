@@ -242,9 +242,22 @@ To disable the relay, run `systemctl --user disable --now vscodex-telegram-relay
 journalctl --user -u vscodex-telegram-relay.service -n 40 --no-pager
 ```
 
+## Project layout
+
+| Path in the checkout | Purpose |
+| --- | --- |
+| [`install.py`](install.py) · [`configure.py`](configure.py) | Install the relay, pair a bot and manage TOTP. |
+| [`config.example.toml`](config.example.toml) | Configuration keys and defaults. Keep credentials outside the checkout. |
+| [`bot.py`](bot.py) · [`relay/`](relay/) | Service entry point and Python modules for Telegram, Codex and local state. |
+| [`deploy/vscode-bridge`](deploy/vscode-bridge) | VS Code adapter. Use the installed path printed by the installer in `chatgpt.cliExecutable`. |
+| [`deploy/vscodex-telegram-relay.service`](deploy/vscodex-telegram-relay.service) | User service installed in `~/.config/systemd/user/`. |
+| [`tests/`](tests/) · [`docs/`](docs/) | Automated tests and documentation assets. |
+
+The installer copies the runtime to `~/.local/share/vscodex-telegram-relay/`. The service runs `bot.py` there and VS Code starts `~/.local/share/vscodex-telegram-relay/vscode-bridge`.
+
 ## Tests and linting
 
-Run these commands from the repository root. The first runs the test suite in [`tests/`](tests/). The second runs the optional Codex integration tests.
+Run these commands from the repository root. The first discovers the full suite and skips integration tests by default. The second runs the optional Codex integration tests.
 
 ```bash
 /usr/bin/python3 -B -m unittest discover -s tests -t . -v
@@ -256,9 +269,9 @@ The optional integration suite runs the bundled app server with temporary profil
 For development, install Ruff separately and check the Python sources and the editor bridge from the repository root.
 
 ```bash
-ruff check --isolated --target-version py311 . vscode-bridge
+ruff check --isolated --target-version py311 . deploy/vscode-bridge
 ```
 
 ## License
 
-The relay is available under the [MIT License](LICENSE). Keep the copyright and license notices with copies and substantial portions of the software. The bundled [QR Code generator](vendor/qrcodegen.py) includes Project Nayuki’s MIT notice.
+The relay is available under the [MIT License](LICENSE). Keep the copyright and license notices with copies and substantial portions of the software. The bundled [QR Code generator](relay/vendor/qrcodegen.py) includes Project Nayuki’s MIT notice.

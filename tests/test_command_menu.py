@@ -4,10 +4,9 @@ import unittest
 from unittest.mock import AsyncMock, Mock, call, patch
 
 import bot
-import i18n
-import ui
-from storage import Store
-from telegram_api import BotAPI, Telegram
+from relay import i18n, ui
+from relay.storage import Store
+from relay.telegram_api import BotAPI, Telegram
 
 
 class CommandMenu(unittest.IsolatedAsyncioTestCase):
@@ -111,8 +110,8 @@ class CommandRouting(unittest.IsolatedAsyncioTestCase):
 
     def active_turn(self):
         self.active.return_value = {"A": ("socket", "turn")}
-        self.enterContext(patch("codex_link.active_sessions", self.active))
-        return self.enterContext(patch("codex_link.request", return_value={"ok": True}))
+        self.enterContext(patch("relay.codex_link.active_sessions", self.active))
+        return self.enterContext(patch("relay.codex_link.request", return_value={"ok": True}))
 
     async def test_stop_requires_owner_confirmation_in_original_topic_once(self):
         rpc = self.active_turn()

@@ -5,11 +5,11 @@ import json
 import logging
 import secrets
 
-import codex_link
-from codex_link import Rejected
-from i18n import tr
-from storage import fingerprint, public_items
-from telegram_api import ApiError
+from relay import codex_link
+from relay.codex_link import Rejected
+from relay.i18n import tr
+from relay.storage import fingerprint, public_items
+from relay.telegram_api import ApiError
 
 logger = logging.getLogger(__name__)
 

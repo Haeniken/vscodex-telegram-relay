@@ -5,9 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import settings
-import totp
-from storage import Store
+from relay import settings, totp
+from relay.storage import Store
 
 KEY = base64.b32encode(b"12345678901234567890").decode()
 

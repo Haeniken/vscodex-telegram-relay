@@ -7,8 +7,8 @@ import re
 import ssl
 import time
 
-from formatting import format_parts, literal, rich_message
-from settings import SetupError
+from relay.formatting import format_parts, literal, rich_message
+from relay.settings import SetupError
 
 logger = logging.getLogger(__name__)
 

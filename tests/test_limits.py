@@ -2,7 +2,7 @@ import json
 import unittest
 from datetime import UTC, datetime
 
-from limits import render, update
+from relay.limits import render, update
 
 RESET = int(datetime(2000, 1, 1, tzinfo=UTC).timestamp())
 NOW = RESET - 100

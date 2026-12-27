@@ -3,7 +3,7 @@
 import hashlib
 from datetime import UTC, datetime
 
-from i18n import tr
+from relay.i18n import tr
 
 DISPLAY_TZ = UTC
 _SLOTS = {"primary": ("Основное окно", "Primary window"),
@@ -129,7 +129,7 @@ def render(state: dict) -> str:
 
 def bars(state, compact=False):
     """Render a mobile-friendly snapshot, with no synthetic empty quota windows."""
-    from formatting import literal
+    from relay.formatting import literal
     sections = []
     for key in sorted(state, key=lambda k: (k != "codex", k)):
         for slot in _SLOTS:
@@ -157,7 +157,7 @@ def checked_label(checked_at):
 
 
 def _card_text(state, checked_at):
-    from formatting import format_parts, literal
+    from relay.formatting import format_parts, literal
     footer = "\n\n" + checked_label(checked_at)
     text = tr("📊 **Остаток лимитов**", "📊 **Remaining quota**") + "\n\n" + bars(state) + footer
     if len(format_parts(text)) == 1:

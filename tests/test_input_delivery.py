@@ -5,16 +5,16 @@ import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import bot
-import i18n
-from storage import Store
-from telegram_api import ApiError, Telegram
+from relay import i18n
+from relay.storage import Store
+from relay.telegram_api import ApiError, Telegram
 
 
 class Connection(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.tg = Telegram("example", 42)
-        self.enterContext(patch("telegram_api.asyncio.sleep", AsyncMock()))
-        self.factory = self.enterContext(patch("telegram_api.http.client.HTTPSConnection"))
+        self.enterContext(patch("relay.telegram_api.asyncio.sleep", AsyncMock()))
+        self.factory = self.enterContext(patch("relay.telegram_api.http.client.HTTPSConnection"))
 
     async def test_only_retry_connection_before_http_request(self):
         failed, timeout, ok = MagicMock(), MagicMock(), MagicMock()

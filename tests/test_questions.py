@@ -5,9 +5,9 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import bot
-import questions as q
-from formatting import format_parts
-from storage import Store
+from relay import questions as q
+from relay.formatting import format_parts
+from relay.storage import Store
 
 TID, TURN, TOPIC, MID = "thread-A", "turn-A", 19, 51
 OWNER, BOT = 123, 42
@@ -50,14 +50,14 @@ class Questions(unittest.IsolatedAsyncioTestCase):
         self.codex.turns.return_value = {"data": [self.turn]}
         self.sessions = AsyncMock(return_value={TID: BINDING})
         self.rpc = AsyncMock()
-        for module in ("bot", "questions", "codex_link"):
+        for module in ("bot", "relay.questions", "relay.codex_link"):
             self.enterContext(patch(module + ".active_sessions", self.sessions))
             if module != "bot":
                 self.enterContext(patch(module + ".request", self.rpc))
         state = MagicMock()
         (state / "bridge").glob.return_value = [SOCK]
-        self.enterContext(patch("questions.STATE", state))
-        self.enterContext(patch("codex_link.STATE", state))
+        self.enterContext(patch("relay.questions.STATE", state))
+        self.enterContext(patch("relay.codex_link.STATE", state))
         self.enterContext(patch("asyncio.open_unix_connection", side_effect=AssertionError("unexpected IPC")))
 
     async def observe(self):

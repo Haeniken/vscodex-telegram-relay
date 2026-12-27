@@ -2,9 +2,9 @@
 import json
 import secrets
 
-from codex_link import resume_queue
-from queue_editor import editable
-from storage import fingerprint
+from relay.codex_link import resume_queue
+from relay.queue_editor import editable
+from relay.storage import fingerprint
 
 
 class ChatQueue:

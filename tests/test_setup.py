@@ -14,10 +14,9 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import configure
-import i18n
-import settings
-from storage import Store
-from telegram_api import BotAPI, Telegram, keyboard
+from relay import i18n, settings
+from relay.storage import Store
+from relay.telegram_api import BotAPI, Telegram, keyboard
 from tests import ROOT
 
 
@@ -123,7 +122,7 @@ class Setup(unittest.IsolatedAsyncioTestCase):
         api = BotAPI(None)
         async def local(fn, *args):
             return fn(*args)
-        with patch("telegram_api.asyncio.to_thread", local), patch.object(api, "_post", return_value=[]) as post:
+        with patch("relay.telegram_api.asyncio.to_thread", local), patch.object(api, "_post", return_value=[]) as post:
             with self.assertRaises(ValueError):
                 await api.call("sendMessage", chat_id=1)
             post.assert_not_called()
@@ -169,13 +168,23 @@ class Installer(unittest.TestCase):
             proc = subprocess.run(args, cwd=ROOT, env=env, check=True, capture_output=True, text=True)
             self.assertIn(json.dumps(str(dest / "vscode-bridge")), proc.stdout)
             self.assertTrue(os.access(dest / "vscode-bridge", os.X_OK))
-            self.assertTrue((home / ".config/systemd/user" / (settings.APP + ".service")).is_file())
+            unit = home / ".config/systemd/user" / (settings.APP + ".service")
+            self.assertEqual(unit.read_bytes(), (ROOT / "deploy" / unit.name).read_bytes())
+            self.assertEqual((dest / "vscode-bridge").read_bytes(), (ROOT / "deploy/vscode-bridge").read_bytes())
+            self.assertTrue((dest / "relay/vendor/qrcodegen.py").is_file())
             self.assertFalse(any(dest.glob("test*")))
             self.assertEqual((dest / "LICENSE").read_bytes(), (ROOT / "LICENSE").read_bytes())
             if attempt == 0:
                 self.assertFalse(config.exists())
                 config.write_text("unchanged")
+                # Leftover top-level modules must not shadow the installed relay package.
+                (dest / "settings.py").write_text("raise AssertionError('stale module imported')")
+                (dest / "vendor").mkdir()
+                (dest / "vendor/__init__.py").write_text("raise AssertionError('stale vendor imported')")
         self.assertEqual(config.read_text(), "unchanged")
-        subprocess.run(["/usr/bin/python3","-B","-E","-s","-c",
-                        "import bot, configure, codex_link; codex_link.executable(); configure.render_qr('test')"],
+        smoke_test = (
+            "import bot, configure; from relay import codex_link; "
+            "codex_link.executable(); configure.render_qr('test')"
+        )
+        subprocess.run(["/usr/bin/python3", "-B", "-E", "-s", "-c", smoke_test],
                        cwd=dest, env=env, check=True)

@@ -3,10 +3,7 @@ from pathlib import Path
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, patch
 
-import i18n
-import new_dialog
-import questions
-import ui
+from relay import i18n, new_dialog, questions, ui
 
 
 def switch(language):
@@ -44,8 +41,8 @@ class FormLanguage(IsolatedAsyncioTestCase):
         text, choices = await render()
         self.assertIn(form.text, text)
         self.assertIn("Create and start", choices)
-        with patch("new_dialog.project_window", return_value=form.window), \
-                patch("new_dialog.request", return_value={"ok": True, "threadId": "new"}) as rpc:
+        with patch("relay.new_dialog.project_window", return_value=form.window), \
+                patch("relay.new_dialog.request", return_value={"ok": True, "threadId": "new"}) as rpc:
             self.assertIn("Chat started", await form.launch())
             switch("ru")
             self.assertIn("Диалог запущен", await form.launch())
@@ -64,7 +61,7 @@ class FormLanguage(IsolatedAsyncioTestCase):
         self.assertIn("Write a reply", rows[-1][0][0])
         card.answers.append("Синий")
         self.assertEqual(card.format()[1][0][0][0], "Send reply")
-        with patch("questions.request", return_value={"ok": True}) as rpc:
+        with patch("relay.questions.request", return_value={"ok": True}) as rpc:
             bot = AsyncMock()
             self.assertIn("Reply sent", await card.deliver(bot))
             switch("ru")

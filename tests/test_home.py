@@ -4,9 +4,9 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 import bot
-import i18n
-from storage import Store
-from telegram_api import ApiError, Telegram
+from relay import i18n
+from relay.storage import Store
+from relay.telegram_api import ApiError, Telegram
 
 
 class ControlTopic(unittest.IsolatedAsyncioTestCase):

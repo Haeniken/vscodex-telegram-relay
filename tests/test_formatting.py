@@ -1,6 +1,6 @@
 import unittest
 
-from formatting import format_parts, literal, rich_message
+from relay.formatting import format_parts, literal, rich_message
 
 
 class FormattingTest(unittest.TestCase):
@@ -99,7 +99,7 @@ class FormattingTest(unittest.TestCase):
             self.assertEqual(entities[0]["language"], "python")
 
     def test_native_table_inside_reply(self):
-        import ui
+        from relay import ui
         topic = "Тема · **буквально** [сайт](https://example.org)"
         source = ui.dialog_message({"title": "demo · " + topic},
             "**✅ Ответ**\n\nПроверка.\n\n## Что улучшить\n\n"
@@ -177,8 +177,8 @@ class FormattingTest(unittest.TestCase):
             format_parts("😀", 1)
 
     def test_dialog_headers_use_native_quote_for_literal_topic(self):
-        import ui
-        from storage import visible
+        from relay import ui
+        from relay.storage import visible
         topic = '📁 Пример · **тема** [разбор](https://example.org) `код`'
         for phase, label in (("commentary", "💬 Ход работы"), ("final_answer", "✅ Ответ"),
                              ("partial_answer", "✍️ Промежуточный ответ")):
@@ -191,7 +191,7 @@ class FormattingTest(unittest.TestCase):
                 self.assertEqual(next(visible(turn))[0], key)
 
     def test_dialog_history_keeps_headings_and_tail(self):
-        import ui
+        from relay import ui
         row = {"title": "Тема " + "А" * 140}
         topic = ui.shorten(row["title"], 70)
         first = "**💬 Ход работы**\n\n" + "а" * 8000 + "конец"

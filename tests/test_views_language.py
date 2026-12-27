@@ -2,10 +2,8 @@
 import unittest
 from unittest.mock import Mock
 
-import i18n
-import limits
-import ui
-from storage import visible
+from relay import i18n, limits, ui
+from relay.storage import visible
 
 
 def switch(lang):

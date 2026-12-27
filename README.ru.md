@@ -242,9 +242,22 @@ systemctl --user restart vscodex-telegram-relay.service
 journalctl --user -u vscodex-telegram-relay.service -n 40 --no-pager
 ```
 
+## Структура проекта
+
+| Путь в репозитории | Назначение |
+| --- | --- |
+| [`install.py`](install.py) · [`configure.py`](configure.py) | Установка программы, привязка бота и управление TOTP. |
+| [`config.example.toml`](config.example.toml) | Параметры и значения по умолчанию. Храните секреты вне репозитория. |
+| [`bot.py`](bot.py) · [`relay/`](relay/) | Запуск службы и модули Python для работы с Telegram, Codex и локальными данными. |
+| [`deploy/vscode-bridge`](deploy/vscode-bridge) | Адаптер VS Code. В `chatgpt.cliExecutable` укажите путь к установленной копии из вывода установщика. |
+| [`deploy/vscodex-telegram-relay.service`](deploy/vscodex-telegram-relay.service) | Файл пользовательской службы для `~/.config/systemd/user/`. |
+| [`tests/`](tests/) · [`docs/`](docs/) | Автотесты и материалы документации. |
+
+Установщик копирует программу в `~/.local/share/vscodex-telegram-relay/`. Служба запускает оттуда `bot.py`, а VS Code использует `~/.local/share/vscodex-telegram-relay/vscode-bridge`.
+
 ## Тесты и проверка кода
 
-Выполните команды из корня репозитория. Первая запускает тесты из [`tests/`](tests/), вторая — дополнительные интеграционные тесты Codex.
+Выполните команды из корня репозитория. Первая находит все тесты и по умолчанию пропускает интеграционные. Вторая запускает интеграционные тесты Codex отдельно.
 
 ```bash
 /usr/bin/python3 -B -m unittest discover -s tests -t . -v
@@ -256,9 +269,9 @@ RUN_LOCAL_MOCK=1 /usr/bin/python3 -B -m unittest -v tests.test_real
 Для разработки установите Ruff отдельно. Из корня репозитория запустите проверку Python-файлов и адаптера редактора.
 
 ```bash
-ruff check --isolated --target-version py311 . vscode-bridge
+ruff check --isolated --target-version py311 . deploy/vscode-bridge
 ```
 
 ## Лицензия
 
-Проект распространяется по [лицензии MIT](LICENSE). Сохраняйте уведомление об авторских правах и текст лицензии в копиях программы и её существенных частей. Встроенный [генератор QR-кодов](vendor/qrcodegen.py) содержит уведомление о лицензии MIT от Project Nayuki.
+Проект распространяется по [лицензии MIT](LICENSE). Сохраняйте уведомление об авторских правах и текст лицензии в копиях программы и её существенных частей. Встроенный [генератор QR-кодов](relay/vendor/qrcodegen.py) содержит уведомление о лицензии MIT от Project Nayuki.

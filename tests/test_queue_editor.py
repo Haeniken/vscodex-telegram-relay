@@ -3,9 +3,9 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-import i18n
-from queue_editor import QueueEditor
-from storage import Store
+from relay import i18n
+from relay.queue_editor import QueueEditor
+from relay.storage import Store
 
 
 def entry(key, text="example"):
@@ -16,7 +16,7 @@ class QueueEditorTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.addCleanup(i18n.set_language, i18n.language())
         i18n.set_language("ru")
-        self.clock = self.enterContext(patch("queue_editor.time.time", return_value=1000))
+        self.clock = self.enterContext(patch("relay.queue_editor.time.time", return_value=1000))
         store = Store(":memory:")
         self.addCleanup(store.db.close)
         self.tg = AsyncMock(bot_id=42)

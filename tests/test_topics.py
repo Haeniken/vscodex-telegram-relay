@@ -4,11 +4,11 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 import bot
-import ui
-from formatting import format_parts
-from limits import bars
-from storage import Store, visible
-from telegram_api import ApiError, Telegram
+from relay import ui
+from relay.formatting import format_parts
+from relay.limits import bars
+from relay.storage import Store, visible
+from relay.telegram_api import ApiError, Telegram
 
 
 class Rotation(unittest.IsolatedAsyncioTestCase):
@@ -114,7 +114,7 @@ class Rotation(unittest.IsolatedAsyncioTestCase):
         tg=Telegram("mock",123)
         async def local(fn,*args):
             return fn(*args)
-        with patch("telegram_api.asyncio.to_thread",local),patch.object(tg,"_post",return_value=True) as post:
+        with patch("relay.telegram_api.asyncio.to_thread",local),patch.object(tg,"_post",return_value=True) as post:
             await tg.remove_topic(8)
             post.assert_called_once_with("deleteForumTopic",{"chat_id":123,"message_thread_id":8})
             for bad in (0,-1,None,1,False):

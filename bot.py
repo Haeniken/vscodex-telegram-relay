@@ -15,15 +15,9 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 
-import attachments
-import i18n
-import limits
-import new_dialog
-import settings
-import totp
-import ui
-from chat_controls import ChatControls
-from codex_link import (
+from relay import attachments, i18n, limits, new_dialog, settings, totp, ui
+from relay.chat_controls import ChatControls
+from relay.codex_link import (
     STATE,
     Observer,
     Rejected,
@@ -35,12 +29,12 @@ from codex_link import (
     message_input,
     supports_attachments,
 )
-from formatting import literal
-from i18n import tr
-from questions import Inbox
-from queue_editor import QueueEditor
-from queue_ops import ChatQueue
-from storage import (
+from relay.formatting import literal
+from relay.i18n import tr
+from relay.questions import Inbox
+from relay.queue_editor import QueueEditor
+from relay.queue_ops import ChatQueue
+from relay.storage import (
     PAGE_SIZE,
     Store,
     after_steer,
@@ -53,9 +47,9 @@ from storage import (
     safe,
     visible,
 )
-from telegram_api import ApiError, Telegram, authorized
-from ui import CONTROLS, HOME, PANEL
-from uploads import Uploads
+from relay.telegram_api import ApiError, Telegram, authorized
+from relay.ui import CONTROLS, HOME, PANEL
+from relay.uploads import Uploads
 
 logger = logging.getLogger(__name__)
 

@@ -3,11 +3,11 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 import bot
-import i18n
-from codex_link import Observer
-from questions import Card
-from storage import Store
-from telegram_api import ApiError
+from relay import i18n
+from relay.codex_link import Observer
+from relay.questions import Card
+from relay.storage import Store
+from relay.telegram_api import ApiError
 
 
 class AutoQueue(unittest.IsolatedAsyncioTestCase):

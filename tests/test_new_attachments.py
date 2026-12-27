@@ -4,9 +4,8 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import bot
-import i18n
-import new_dialog
-from storage import Store
+from relay import i18n, new_dialog
+from relay.storage import Store
 
 WINDOW = Path("/mock/editor.sock")
 PROJECT = "/project/demo"
@@ -31,9 +30,9 @@ class NewAttachments(unittest.IsolatedAsyncioTestCase):
         self.client = bot.Bot(self.tg, AsyncMock(), self.db)
         self.client.home = 7
         self.enterContext(patch("asyncio.open_unix_connection", side_effect=AssertionError("unexpected IPC")))
-        self.projects = self.enterContext(patch("new_dialog.project_sources", return_value={PROJECT: ("base", WINDOW)}))
-        self.window = self.enterContext(patch("new_dialog.project_window", return_value=WINDOW))
-        self.rpc = self.enterContext(patch("new_dialog.request", side_effect=self.request))
+        self.projects = self.enterContext(patch("relay.new_dialog.project_sources", return_value={PROJECT: ("base", WINDOW)}))
+        self.window = self.enterContext(patch("relay.new_dialog.project_window", return_value=WINDOW))
+        self.rpc = self.enterContext(patch("relay.new_dialog.request", side_effect=self.request))
         self.supported = True
         self.lost = False
 

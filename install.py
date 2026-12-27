@@ -11,25 +11,27 @@ from pathlib import Path
 if (sys.version_info.major, sys.version_info.minor) < (3, 11):
     sys.exit("Python 3.11 or newer is required.")
 
-import settings
-from codex_link import executable
+from relay import settings
+from relay.codex_link import executable
 
 ROOT = Path(__file__).resolve().parent
 DEST = Path.home() / ".local/share" / settings.APP
 UNIT = settings.APP + ".service"
 SYSTEMD = Path.home() / ".config/systemd/user"
-FILES = ("LICENSE", "bot.py", "codex_link.py", "configure.py", "i18n.py", "formatting.py", "limits.py",
-         "new_dialog.py", "questions.py", "queue_editor.py", "queue_ops.py", "chat_controls.py",
-         "settings.py", "storage.py", "telegram_api.py", "attachments.py", "uploads.py",
-         "totp.py", "ui.py", "vscode-bridge", "vendor/__init__.py", "vendor/qrcodegen.py")
+# Only ship listed files, even when the checkout contains local settings or test data.
+MODULES = (
+    "__init__.py", "attachments.py", "chat_controls.py", "codex_link.py", "formatting.py",
+    "i18n.py", "limits.py", "new_dialog.py", "questions.py", "queue_editor.py", "queue_ops.py",
+    "settings.py", "storage.py", "telegram_api.py", "totp.py", "ui.py", "uploads.py",
+    "vendor/__init__.py", "vendor/qrcodegen.py",
+)
 
 
-def copy(name, directory):
-    src = ROOT / name
-    with tempfile.NamedTemporaryFile(dir=directory, delete=False) as out:
-        os.fchmod(out.fileno(), 0o700 if name == "vscode-bridge" else 0o600)
+def copy(src, dest):
+    with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as out:
+        os.fchmod(out.fileno(), 0o700 if dest.name == "vscode-bridge" else 0o600)
         out.write(src.read_bytes())
-    os.replace(out.name, directory / name)
+    os.replace(out.name, dest)
 
 
 def install():
@@ -44,13 +46,17 @@ def install():
         raise settings.SetupError("Run install.py from a separate checkout.")
     os.umask(0o077)
     settings.private_dir(DEST)
-    settings.private_dir(DEST / "vendor")
+    settings.private_dir(DEST / "relay")
+    settings.private_dir(DEST / "relay/vendor")
     settings.private_dir(settings.CONFIG)
     settings.private_dir(settings.STATE)
     SYSTEMD.mkdir(parents=True, exist_ok=True)
-    for name in FILES:
-        copy(name, DEST)
-    copy(UNIT, SYSTEMD)
+    for name in MODULES:
+        copy(ROOT / "relay" / name, DEST / "relay" / name)
+    for name in ("LICENSE", "bot.py", "configure.py"):
+        copy(ROOT / name, DEST / name)
+    copy(ROOT / "deploy/vscode-bridge", DEST / "vscode-bridge")
+    copy(ROOT / "deploy" / UNIT, SYSTEMD / UNIT)
     print("Installed in", DEST)
     print("Merge this entry into VS Code User Settings (JSON):")
     print(json.dumps({"chatgpt.cliExecutable": str(DEST / "vscode-bridge")}, indent=2))

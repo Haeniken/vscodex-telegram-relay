@@ -4,8 +4,8 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import bot
-from storage import Store
-from telegram_api import keyboard
+from relay.storage import Store
+from relay.telegram_api import keyboard
 
 WINDOW = Path("/test/123.sock")
 MODELS = [
@@ -21,7 +21,7 @@ def message(topic, mid, author):
 
 class NewDialog(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        for module in ("codex_link", "questions"):
+        for module in ("relay.codex_link", "relay.questions"):
             state = self.enterContext(patch(module + ".STATE"))
             (state / "bridge").glob.return_value = []
         self.enterContext(patch("asyncio.open_unix_connection", side_effect=AssertionError("unexpected IPC")))
@@ -34,8 +34,8 @@ class NewDialog(unittest.IsolatedAsyncioTestCase):
         for tid, topic in [("X", 10), ("Y", 20)]:
             self.db.remember(tid, "Project", bot.now())
             self.db.db.execute("UPDATE dialogs SET topic=? WHERE tid=?", (topic, tid))
-        self.window = self.enterContext(patch("new_dialog.project_window", AsyncMock(return_value=WINDOW)))
-        self.rpc = self.enterContext(patch("new_dialog.request", AsyncMock()))
+        self.window = self.enterContext(patch("relay.new_dialog.project_window", AsyncMock(return_value=WINDOW)))
+        self.rpc = self.enterContext(patch("relay.new_dialog.request", AsyncMock()))
         self.rpc.return_value = {"ok": True, "models": MODELS}
 
     async def tap(self, data, topic=10, mid=None, author=123):

@@ -5,10 +5,8 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 import bot
-import i18n
-import queue_editor
-import storage
-from codex_link import message_input
+from relay import i18n, queue_editor, storage
+from relay.codex_link import message_input
 
 PHOTO = {"photo": [{"file_id": "photo_reference", "width": 1, "height": 1}]}
 FILE = {"document": {"file_id": "file_reference", "file_name": "notes.md"}}
@@ -177,7 +175,7 @@ class AttachmentDelivery(unittest.IsolatedAsyncioTestCase):
         self.editor.enqueue.assert_not_awaited()
 
     async def test_upload_from_all_goes_to_new_chat_flow(self):
-        with patch("new_dialog.begin_preset") as begin:
+        with patch("relay.new_dialog.begin_preset") as begin:
             await self.send(FILE, topic=88, caption="analyze")
             begin.assert_awaited_once_with(self.client, 88, "analyze", files=[FILE])
         self.tg.download_file.assert_not_awaited()

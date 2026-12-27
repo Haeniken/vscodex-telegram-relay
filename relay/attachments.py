@@ -5,8 +5,8 @@ import re
 import secrets
 from dataclasses import dataclass
 
-from i18n import tr
-from telegram_api import ApiError, FileTooLarge
+from relay.i18n import tr
+from relay.telegram_api import ApiError, FileTooLarge
 
 MAX_FILES = 10
 MAX_IMAGE_BYTES = 6 * 1024 * 1024

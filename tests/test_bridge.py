@@ -12,10 +12,10 @@ from pathlib import Path
 from unittest.mock import patch
 from uuid import UUID
 
-from queue_ops import ChatQueue
+from relay.queue_ops import ChatQueue
 from tests import ROOT
 
-PROGRAM = ROOT / "vscode-bridge"
+PROGRAM = ROOT / "deploy" / "vscode-bridge"
 MODULE = runpy.run_path(str(PROGRAM))
 Bridge = MODULE["Bridge"]
 ARGS = ["-c", "features.code_mode_host=true", "-c", "features.windows_sandbox_service=true",

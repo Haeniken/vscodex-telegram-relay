@@ -3,9 +3,9 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 import bot
-import i18n
-from formatting import format_parts
-from storage import Store, user_text, visible
+from relay import i18n
+from relay.formatting import format_parts
+from relay.storage import Store, user_text, visible
 
 
 def prompt(text, **meta):

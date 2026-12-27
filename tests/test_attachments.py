@@ -5,9 +5,9 @@ import ssl
 import unittest
 from unittest.mock import AsyncMock, Mock, call, patch
 
-import attachments as files
-import i18n
-from telegram_api import BotAPI, FileTooLarge, Telegram
+from relay import attachments as files
+from relay import i18n
+from relay.telegram_api import BotAPI, FileTooLarge, Telegram
 
 JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00example\xff\xd9"
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
@@ -111,7 +111,7 @@ class Attachments(unittest.IsolatedAsyncioTestCase):
 class FileTransport(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.client = Telegram("mock", 42)
-        self.https = self.enterContext(patch("telegram_api.http.client.HTTPSConnection"))
+        self.https = self.enterContext(patch("relay.telegram_api.http.client.HTTPSConnection"))
         self.conn = self.https.return_value
         self.path = "documents/file_13.txt"
 
@@ -164,7 +164,7 @@ class FileTransport(unittest.IsolatedAsyncioTestCase):
         self.client.call = AsyncMock(return_value={"file_path": self.path})
         self.conn.connect.side_effect = [ssl.SSLEOFError(), TimeoutError(), None]
         self.conn.getresponse.return_value = self.response(b"abc")
-        with patch("telegram_api.asyncio.sleep", AsyncMock()), self.assertLogs(level="WARNING") as logs:
+        with patch("relay.telegram_api.asyncio.sleep", AsyncMock()), self.assertLogs(level="WARNING") as logs:
             self.assertEqual(await self.client.download_file("fileid", 4), b"abc")
         self.assertEqual(self.conn.close.call_count, 3)
         self.conn.request.assert_called_once()

@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from codex_link import Observer, executable, request
+from relay.codex_link import Observer, executable, request
 from tests import ROOT
 
 
@@ -98,7 +98,7 @@ base_url = "{url}"
 wire_api = "responses"
 requires_openai_auth = false
 """)
-        owner, observer = RecordingEditor(ROOT / "vscode-bridge"), Observer(binary)
+        owner, observer = RecordingEditor(ROOT / "deploy" / "vscode-bridge"), Observer(binary)
         for client in (owner, observer):
             await client.open()
             self.addAsyncCleanup(client.close)
@@ -183,7 +183,7 @@ requires_openai_auth = false
             self.assertEqual(text, f"before_{n} after_{n}.")
 
     async def mock_files(self):
-        from attachments import download
+        from relay.attachments import download
 
         png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
         tg = AsyncMock()
@@ -245,12 +245,12 @@ requires_openai_auth = false
 
     async def test_telegram_album_starts_chat_then_text_file_steers_it(self):
         import bot
-        import i18n
-        from storage import Store
+        from relay import i18n
+        from relay.storage import Store
         from tests.test_attachments import PNG
 
         self.addCleanup(bot.Bot.select_language, i18n.language())
-        self.enterContext(patch("codex_link.STATE", self.sock.parent.parent))
+        self.enterContext(patch("relay.codex_link.STATE", self.sock.parent.parent))
         # A project needs a saved conversation to appear in the picker.
         self.release.set()
         await self.owner._call("turn/start", threadId=self.thread, input=[{"type": "text", "text": "seed"}])
@@ -302,11 +302,11 @@ requires_openai_auth = false
 
     async def test_stopped_queue_can_be_edited_and_explicitly_resumed(self):
         import bot
-        import i18n
-        from storage import Store
+        from relay import i18n
+        from relay.storage import Store
 
         self.addCleanup(bot.Bot.select_language, i18n.language())
-        self.enterContext(patch("codex_link.STATE", self.sock.parent.parent))
+        self.enterContext(patch("relay.codex_link.STATE", self.sock.parent.parent))
         self.streaming = True
         tid = self.thread
         store = Store(":memory:")
@@ -366,11 +366,11 @@ requires_openai_auth = false
 
     async def test_stop_with_empty_queue_then_clear_add_and_restart_editor(self):
         import bot
-        import i18n
-        from storage import Store
+        from relay import i18n
+        from relay.storage import Store
 
         self.addCleanup(bot.Bot.select_language, i18n.language())
-        self.enterContext(patch("codex_link.STATE", self.sock.parent.parent))
+        self.enterContext(patch("relay.codex_link.STATE", self.sock.parent.parent))
         tid = self.thread
         store = Store(":memory:")
         self.addCleanup(store.db.close)
@@ -428,11 +428,11 @@ requires_openai_auth = false
 
     async def test_direct_queue_cancel_and_steer_on_open_stream(self):
         import bot
-        import i18n
-        from storage import Store
+        from relay import i18n
+        from relay.storage import Store
 
         self.addCleanup(bot.Bot.select_language, i18n.language())
-        self.enterContext(patch("codex_link.STATE", self.sock.parent.parent))
+        self.enterContext(patch("relay.codex_link.STATE", self.sock.parent.parent))
         self.streaming = True
         tid = self.thread
         store = Store(":memory:")
@@ -486,8 +486,8 @@ requires_openai_auth = false
 
     async def test_editor_messages_during_stream_without_telegram_echo(self):
         import bot
-        import i18n
-        from storage import Store
+        from relay import i18n
+        from relay.storage import Store
 
         self.addCleanup(bot.Bot.select_language, i18n.language())
         self.streaming = True
@@ -545,7 +545,7 @@ requires_openai_auth = false
     async def unloaded_queue(self, cold):
         # A previous window finished work. A different window knows only the project.
         import bot
-        from storage import Store
+        from relay.storage import Store
 
         owner, observer, tid = self.owner, self.observer, self.thread
         await owner._call("turn/start", threadId=tid, input=[{"type":"text","text":"prev_mock"}],
@@ -560,7 +560,7 @@ requires_openai_auth = false
         await editor.open()
         self.addAsyncCleanup(editor.close)
         sock = self.sock.with_name(str(editor.proc.pid) + ".sock")
-        self.enterContext(patch("codex_link.STATE", sock.parent.parent))
+        self.enterContext(patch("relay.codex_link.STATE", sock.parent.parent))
         self.assertEqual(await request(sock, {"op":"locate","threadId":tid}),
                          {"ok":False,"error":"project"})
 
@@ -659,12 +659,12 @@ requires_openai_auth = false
 
     async def test_first_message_in_unbound_topic_keeps_reply_and_editor_title(self):
         import bot
-        import i18n
-        from formatting import literal
-        from storage import Store
+        from relay import i18n
+        from relay.formatting import literal
+        from relay.storage import Store
 
         self.addCleanup(bot.Bot.select_language, i18n.language())
-        self.enterContext(patch("codex_link.STATE", self.sock.parent.parent))
+        self.enterContext(patch("relay.codex_link.STATE", self.sock.parent.parent))
         self.streaming = True
         self.release.set()
         await self.owner._call("turn/start", threadId=self.thread, input=[{"type": "text", "text": "seed"}])
@@ -737,7 +737,7 @@ requires_openai_auth = false
 
     async def test_ultra_from_telegram_to_provider(self):
         import bot
-        from storage import Store
+        from relay.storage import Store
 
         store = Store(":memory:")
         self.addCleanup(store.db.close)
@@ -747,7 +747,7 @@ requires_openai_auth = false
         tg.panel.return_value = 81
         client = bot.Bot(tg, self.observer, store)
         row = store.dialog(self.thread)
-        self.enterContext(patch("codex_link.STATE", self.sock.parent.parent))
+        self.enterContext(patch("relay.codex_link.STATE", self.sock.parent.parent))
         catalog = await request(self.sock, {"op":"models","threadId":self.thread})
         model = next(m for m in catalog["models"] if "ultra" in m["efforts"])
 

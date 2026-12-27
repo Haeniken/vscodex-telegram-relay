@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from telegram_api import ApiError, BotAPI, Telegram
+from relay.telegram_api import ApiError, BotAPI, Telegram
 
 TABLE = ("**Проверка**\n> Заголовок\n\n"
          "| Риск | Приоритет |\n|---|---|\n"
@@ -45,7 +45,7 @@ class LinkDelivery(unittest.IsolatedAsyncioTestCase):
 class TableDelivery(unittest.IsolatedAsyncioTestCase):
     async def test_native_table_is_owner_only_and_retains_topic_reply_and_buttons(self):
         tg = Telegram(None, 123)
-        with patch("telegram_api.asyncio.to_thread", AsyncMock(return_value={"message_id":14})) as send:
+        with patch("relay.telegram_api.asyncio.to_thread", AsyncMock(return_value={"message_id":14})) as send:
             with self.assertRaises(ValueError):
                 await BotAPI(None).call("sendRichMessage", chat_id=7)
             mid = await tg.send(9, TABLE, [[("Меню", "menu")]], quiet=True, reply_to=10)
