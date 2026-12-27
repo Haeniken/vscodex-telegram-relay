@@ -18,7 +18,8 @@ DEST = Path.home() / ".local/share" / settings.APP
 UNIT = settings.APP + ".service"
 SYSTEMD = Path.home() / ".config/systemd/user"
 FILES = ("bot.py", "codex_link.py", "configure.py", "i18n.py", "formatting.py", "limits.py",
-         "new_dialog.py", "questions.py", "settings.py", "storage.py", "telegram_api.py",
+         "new_dialog.py", "questions.py", "queue_editor.py", "queue_ops.py", "chat_controls.py",
+         "settings.py", "storage.py", "telegram_api.py", "attachments.py", "uploads.py",
          "totp.py", "ui.py", "vscode-bridge", "vendor/__init__.py", "vendor/qrcodegen.py")
 
 

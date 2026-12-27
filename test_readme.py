@@ -16,6 +16,7 @@ class ButtonGuide(unittest.IsolatedAsyncioTestCase):
     async def test_control_labels_in_both_guides(self):
         self.addCleanup(bot.Bot.select_language, i18n.language())
         store = Store(":memory:")
+        store.put("confirm_send", True)
         self.addCleanup(store.db.close)
         store.remember("A", "Example", bot.now())
         store.db.execute("UPDATE dialogs SET topic=2")
@@ -30,6 +31,9 @@ class ButtonGuide(unittest.IsolatedAsyncioTestCase):
                 self.assertNotRegex(guide.replace("[Русский](README.ru.md)", ""), "[а-яА-ЯёЁ]")
             menus = [ui.HOME, ui.CONTROLS, ui.settings(store)[1], ui.controls(row, True)[1],
                      ui.controls(dict(row,muted=True), False)[1]]
+            store.put("quota_card_mode", True)
+            menus.append(ui.settings(store)[1])
+            store.put("quota_card_mode", False)
             await client.compose(row, {"text":"example","date":bot.now()})
             menus.append(tg.send.await_args.args[2])
             await client.buttons(2, row, "stop")

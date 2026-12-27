@@ -2,11 +2,24 @@
 import asyncio
 import http.client
 import json
+import logging
 import re
+import ssl
 import time
 
 from settings import SetupError
-from formatting import format_parts, literal
+from formatting import format_parts, literal, rich_message
+
+
+logger = logging.getLogger(__name__)
+
+
+class ConnectFailed(OSError):
+    """No Telegram request has been written to this connection."""
+
+
+class FileTooLarge(ValueError):
+    """The requested file exceeds the remaining attachment budget."""
 
 
 class ApiError(Exception):
@@ -15,7 +28,7 @@ class ApiError(Exception):
         self.wait = response.get("parameters", {}).get("retry_after", 2)
         detail = response.get("description", "").lower()
         self.missing_topic = self.code == 400 and any(k in detail for k in (
-            "thread not found", "message_thread_invalid", "topic_id_invalid", "topic_deleted"))
+            "thread not found", "topic not found", "message_thread_invalid", "topic_id_invalid", "topic_deleted"))
         self.unchanged = self.code == 400 and ("not modified" in detail or "not_modified" in detail)
         self.missing_message = self.code == 400 and any(k in detail for k in (
             "message to edit not found", "can't be edited", "message_id_invalid"))
@@ -43,9 +56,9 @@ def keyboard(rows, username=None):
                 button["callback_data"] = key
             if op in ("steer", "dialogs"):
                 button["style"] = "primary"
-            elif (op == "pick" and ":run:" in key) or (op == "q" and key.endswith(":send")):
+            elif op == "resume_queue" or (op == "pick" and ":run:" in key) or (op == "q" and key.endswith(":send")):
                 button["style"] = "success"
-            elif op == "stop" and arg:
+            elif op in ("stop", "halt") and arg:
                 button["style"] = "danger"
             result.append(button)
         buttons.append(result)
@@ -76,12 +89,34 @@ class BotAPI:
         self.lock = asyncio.Lock()
         self.next_send = 0
 
-    def _post(self, method, data):
-        conn = http.client.HTTPSConnection("api.telegram.org", timeout=45 if method == "getUpdates" else 15)
+    @staticmethod
+    def _connect(conn, timeout):
+        # A failed handshake is safe to retry. Once connected, never replay the request.
         try:
+            conn.connect()
+        except ssl.SSLCertVerificationError:
+            raise
+        except OSError as exc:
+            raise ConnectFailed(type(exc).__name__) from exc
+        conn.sock.settimeout(timeout)
+
+    def _post(self, method, data):
+        conn = http.client.HTTPSConnection("api.telegram.org", timeout=4)
+        try:
+            self._connect(conn, 15 + data.get("timeout", 0) if method == "getUpdates" else 15)
             conn.request("POST", "/bot" + self.token + "/" + method, json.dumps(data).encode(),
                          {"Content-Type": "application/json"})
-            result = json.loads(conn.getresponse().read())
+            response = conn.getresponse()
+            if method == "getFile":
+                # Metadata is tiny. Never follow redirects or read an unbounded error page.
+                if response.status != 200:
+                    raise OSError("File lookup failed")
+                body = response.read(65537)
+                if len(body) > 65536:
+                    raise ValueError("Invalid file metadata")
+                result = json.loads(body)
+            else:
+                result = json.loads(response.read())
         finally:
             conn.close()
         if not result.get("ok"):
@@ -89,18 +124,40 @@ class BotAPI:
         return result["result"]
 
     async def call(self, method, **params):
-        if method in {"sendMessage", "deleteMessage", "createForumTopic", "deleteForumTopic",
-                      "editForumTopic", "editMessageText"}:
+        if method in {"sendMessage", "sendRichMessage", "deleteMessage", "createForumTopic", "deleteForumTopic",
+                      "editForumTopic", "editMessageText", "editMessageReplyMarkup", "getChatMenuButton", "setChatMenuButton"}:
             if not isinstance(self, Telegram):
                 raise ValueError("no private owner configured")
             params["chat_id"] = self.owner
+        elif method in {"getMyCommands", "setMyCommands"}:
+            if not isinstance(self, Telegram):
+                raise ValueError("no private owner configured")
+            params["scope"] = {"type": "chat", "chat_id": self.owner}
+        elif method == "getFile":
+            if not isinstance(self, Telegram) or set(params) != {"file_id"}:
+                raise ValueError("Private file request required")
+            if not isinstance(params["file_id"], str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,1024}", params["file_id"]):
+                raise ValueError("Invalid file ID")
         elif method not in {"getMe", "getWebhookInfo", "getUpdates", "answerCallbackQuery"}:
             raise ValueError("unsupported operation")
         if method == "getUpdates":
             params["allowed_updates"] = ["message", "callback_query"]
+        return await self._transfer(method, self._post, method, params)
+
+    @staticmethod
+    async def _transfer(method, operation, *args):
         for attempt in range(3):
             try:
-                return await asyncio.to_thread(self._post, method, params)
+                return await asyncio.to_thread(operation, *args)
+            except ConnectFailed as exc:
+                logger.warning("Telegram %s connection failed (%s), attempt %d/3",
+                                method, type(exc.__cause__).__name__, attempt + 1)
+                if attempt == 2:
+                    raise
+                await asyncio.sleep(.25 * (attempt + 1))
+            except (OSError, http.client.HTTPException, json.JSONDecodeError) as exc:
+                logger.warning("Telegram %s request failed (%s)", method, type(exc).__name__)
+                raise
             except ApiError as exc:
                 if exc.code != 429 or attempt == 2:
                     raise
@@ -127,6 +184,62 @@ class Telegram(BotAPI):
             raise ValueError("private owner required")
         super().__init__(token)
         self.owner = owner
+
+    def _file_bytes(self, path, limit):
+        # Only accept a relative path returned by getFile. No redirects, URI escapes or dot segments.
+        if (not isinstance(path, str) or len(path) > 512 or
+                not re.fullmatch(r"(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*", path)):
+            raise ValueError("Invalid file path")
+        conn = http.client.HTTPSConnection("api.telegram.org", timeout=4)
+        try:
+            self._connect(conn, 15)
+            conn.request("GET", "/file/bot" + self.token + "/" + path)
+            response = conn.getresponse()
+            if response.status != 200 or response.getheader("Content-Encoding", "identity") != "identity":
+                raise OSError("File download failed")
+            media_type = response.getheader("Content-Type", "application/octet-stream").partition(";")[0].strip()
+            if not re.fullmatch(r"(?:application|binary)/octet-stream|text/(?:plain|x-markdown|markdown)|"
+                                r"image/(?:jpg|jpeg|png|x-png|webp)", media_type, re.IGNORECASE):
+                raise ValueError("Unexpected file type")
+            length = response.getheader("Content-Length")
+            if length is not None:
+                if not re.fullmatch(r"[0-9]{1,20}", length):
+                    raise ValueError("Invalid file length")
+                if int(length) > limit:
+                    raise FileTooLarge()
+            data = response.read(limit + 1)
+            if len(data) > limit:
+                raise FileTooLarge()
+            if not data or (length is not None and len(data) != int(length)):
+                raise ValueError("Incomplete file")
+            return data
+        finally:
+            conn.close()
+
+    async def download_file(self, file_id, limit):
+        if type(limit) is not int or limit <= 0:
+            raise FileTooLarge()
+        info = await self.call("getFile", file_id=file_id)
+        if not isinstance(info, dict):
+            raise ValueError("Invalid file metadata")
+        size = info.get("file_size")
+        if size is not None:
+            if type(size) is not int or size <= 0:
+                raise ValueError("Invalid file size")
+            if size > limit:
+                raise FileTooLarge()
+        data = await self._transfer("download", self._file_bytes, info.get("file_path"), size or limit)
+        if size is not None and len(data) != size:
+            raise ValueError("Incomplete file")
+        return data
+
+    async def sync_commands(self, commands):
+        current = await self.call("getMyCommands")
+        button = await self.call("getChatMenuButton")
+        if current != commands:
+            await self.call("setMyCommands", commands=commands)
+        if button.get("type") == "default":
+            await self.call("setChatMenuButton", menu_button={"type": "commands"})
 
     async def output(self, method, **data):
         async with self.lock:
@@ -170,16 +283,41 @@ class Telegram(BotAPI):
         data = {"disable_notification": quiet, "protect_content": False}
         if topic:
             data["message_thread_id"] = topic
+        if reply_to:
+            data["reply_parameters"] = {"message_id": reply_to, "allow_sending_without_reply": True}
+        rich = rich_message(text)
+        if rich:
+            markup = {"reply_markup": keyboard(rows, self.username)} if rows else {}
+            try:
+                sent = await self.output("sendRichMessage", rich_message=rich, **data, **markup)
+                return sent["message_id"]
+            except ApiError as exc:
+                # Retry as text only after a definite refusal, never on a lost response.
+                if exc.missing_topic or exc.code not in (400, 404):
+                    raise
         pieces = format_parts(text)
         for i, (part, entities) in enumerate(pieces):
             if rows and i == len(pieces) - 1:
                 data["reply_markup"] = keyboard(rows, self.username)
-            if i == 0 and reply_to:
-                data["reply_parameters"] = {"message_id": reply_to, "allow_sending_without_reply": True}
             sent = await self._text("sendMessage", part, entities, **data)
             data.pop("reply_parameters", None)
         if pieces:
             return sent["message_id"]
+
+    async def set_buttons(self, message_id, rows):
+        try:
+            await self.output("editMessageReplyMarkup", message_id=message_id,
+                              reply_markup=keyboard(rows, self.username))
+        except ApiError as exc:
+            if not exc.unchanged:
+                raise
+
+    async def clear_buttons(self, message_id):
+        try:
+            await self.output("editMessageReplyMarkup", message_id=message_id, reply_markup=keyboard([]))
+        except ApiError as exc:
+            if not (exc.missing_message or exc.missing_topic or exc.unchanged):
+                raise
 
     async def panel(self, topic, text, rows, message_id=None):
         pieces = format_parts(text)

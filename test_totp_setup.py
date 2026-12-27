@@ -81,6 +81,9 @@ class Enrollment(unittest.IsolatedAsyncioTestCase):
         self.confirm.return_value = "да"
         await configure.configure("disable")
         self.assertFalse(settings.TOTP_SECRET.exists())
+        store = Store(self.config.database)
+        self.addCleanup(store.db.close)
+        self.assertIsNone(store.get("totp"))
         self.assertEqual(settings.load(), replace(self.config, totp_hours=4))
         self.assertEqual(settings.private_read(settings.TOKEN), self.token)
         self.hidden.assert_called_once()

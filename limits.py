@@ -1,6 +1,8 @@
 """Codex quota snapshots. Store only window details keyed by limitId and slot."""
 
 from datetime import datetime, timezone
+import hashlib
+
 from i18n import tr
 
 DISPLAY_TZ = timezone.utc
@@ -70,8 +72,15 @@ def _name(key):
 
 def update(previous: dict, response: dict, now: int) -> tuple[dict, list[str]]:
     """Merge a read result or an updated event. First observation per window is silent."""
+    state, messages, _ = read_snapshot(previous, response, now)
+    return state, messages
+
+
+def read_snapshot(previous: dict, response: dict, now: int) -> tuple[dict, list[str], bool]:
+    """Distinguish a stable reading from a response with no usable windows."""
     state = {key: slots.copy() for key, slots in previous.items()}
     messages = []
+    received = False
     for key, bucket in _buckets(response).items():
         for slot in _SLOTS:
             old = state.get(key, {}).get(slot, {})
@@ -81,6 +90,7 @@ def update(previous: dict, response: dict, now: int) -> tuple[dict, list[str]]:
             if old and old["reset"] and current["reset"]:
                 if current["reset"] <= now and current["reset"] < old["reset"]:
                     continue  # Late update for an already expired window.
+            received = True
             state.setdefault(key, {})[slot] = current
             if not old or old["minutes"] != current["minutes"]:
                 continue
@@ -99,7 +109,7 @@ def update(previous: dict, response: dict, now: int) -> tuple[dict, list[str]]:
                 text = f"📉 {title}\n" + tr("Остаток", "Remaining") + f" · {levels}"
             reset = _reset(current)
             messages.append(f"{text}\n{reset[0].upper()}{reset[1:]}")
-    return state, messages
+    return state, messages, received
 
 
 def render(state: dict) -> str:
@@ -139,3 +149,42 @@ def bars(state, compact=False):
                 line += "\n" + reset[0].upper() + reset[1:]
             sections.append(line)
     return "\n\n".join(sections) or tr("Данные о лимитах пока недоступны.", "Usage data is not available yet.")
+
+
+def checked_label(checked_at):
+    date = datetime.fromtimestamp(checked_at, DISPLAY_TZ)
+    return tr(f"Обновлено {date:%d.%m} в {date:%H:%M %Z}", f"Updated {date:%Y-%m-%d %H:%M %Z}")
+
+
+def _card_text(state, checked_at):
+    from formatting import format_parts, literal
+    footer = "\n\n" + checked_label(checked_at)
+    text = tr("📊 **Остаток лимитов**", "📊 **Remaining quota**") + "\n\n" + bars(state) + footer
+    if len(format_parts(text)) == 1:
+        return text
+    # A multi-part panel would leave old fragments behind on every edit.
+    parts = format_parts(literal(render(state)), limit=3650)
+    text = parts[0][0]
+    if len(parts) > 1:
+        text = text.rpartition("\n")[0].rstrip() + tr(
+            "\n\n… Все окна доступны в разделе «Лимиты».", "\n\n… Open Limits for all windows.")
+    return literal(text) + footer
+
+
+async def refresh_card(store, tg, topic, state, changes, rows, checked_at):
+    """Keep one quota message separate from the owner's navigable menu."""
+    if not state or not store.get("alerts", True):
+        return
+    card = store.get("quota_card", {})
+    mid = card.get("mid") if card.get("topic") == topic else None
+    if not mid and not changes:
+        return  # The first snapshot is a silent baseline.
+    text = _card_text(state, checked_at)
+    digest = hashlib.sha256(text.encode()).hexdigest()
+    if mid:
+        if card.get("digest") == digest:
+            return
+        mid = await tg.panel(topic, text, rows, mid)
+    else:
+        mid = await tg.send(topic, text, rows)
+    store.put("quota_card", {"topic": topic, "mid": mid, "digest": digest})

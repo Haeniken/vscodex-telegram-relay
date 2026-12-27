@@ -84,6 +84,89 @@ class Questions(unittest.IsolatedAsyncioTestCase):
         await self.text('  Сравнить "до"\nи после  ')
         return self.button("send")
 
+    def finish_turn(self):
+        self.sessions.return_value = {}
+        self.turn["status"] = "completed"
+        self.turn["items"].append({"type": "agentMessage", "id": "final",
+                                   "phase": "final_answer", "text": "Готово"})
+
+    async def finish_while_typing(self, reply=False):
+        await self.observe()
+        await self.tap(self.button("1"))
+        self.tg.send.return_value = MID + 1
+        await self.tap(self.button("text"))
+        self.finish_turn()
+        self.tg.send.return_value = MID + 2
+        await self.observe()
+        self.tg.send.return_value = MID + 3
+        extra = {"reply_to_message": message(user=BOT, mid=MID + 1)} if reply else {}
+        await self.text("Проверить синхронизацию", **extra)
+        self.assertFalse(self.bot.drafts)
+        card, = self.inbox.cards.values()
+        self.assertEqual(card.answers, ["Второй", "Проверить синхронизацию"])
+        self.assertRegex(str(card.format()[1]), "очеред|следующ")
+        self.codex.enqueue.assert_not_awaited()
+        return self.button("send"), card.mid
+
+    async def test_reply_to_separate_prompt_keeps_context_after_completion(self):
+        send, mid = await self.finish_while_typing(reply=True)
+        with patch("bot.ensure_loaded", return_value="resumed"):
+            await self.tap(send, mid=mid)
+            await self.tap(send, mid=mid)
+        self.codex.enqueue.assert_awaited_once()
+        thread, text = self.codex.enqueue.await_args.args
+        self.assertEqual(thread, TID)
+        for value in (FIELDS[0]["title"], "Второй", FIELDS[1]["title"], "Проверить синхронизацию"):
+            self.assertIn(value, text)
+        self.assertNotIn(q.OPEN, text)
+        self.rpc.assert_not_awaited()
+
+    async def test_plain_late_reply_can_be_cancelled(self):
+        send, mid = await self.finish_while_typing()
+        await self.tap(self.button("cancel"), mid=mid)
+        await self.tap(send, mid=mid)
+        self.codex.enqueue.assert_not_awaited()
+        self.rpc.assert_not_awaited()
+
+    async def test_expired_custom_prompt_never_becomes_a_queued_task(self):
+        await self.observe()
+        await self.tap(self.button("1"))
+        self.tg.send.return_value = MID + 1
+        await self.tap(self.button("text"))
+        self.bot.clear_pending()
+        self.bot = bot.Bot(self.tg, self.codex, self.store)
+        for mid in (MID, MID + 1):
+            await self.text("late", reply_to_message=message(user=BOT, mid=mid))
+            self.assertIn("не отправлен", self.tg.send.await_args.args[1])
+        self.codex.enqueue.assert_not_awaited()
+        await self.text("regular", reply_to_message=message(user=BOT, mid=MID + 2))
+        self.codex.enqueue.assert_awaited_once_with(TID, "regular")
+
+    async def test_completion_after_review_needs_fresh_confirmation(self):
+        original = await self.prepare()
+        self.finish_turn()
+        await self.tap(original)
+        card, = self.inbox.cards.values()
+        confirm = self.button("send")
+        self.assertNotEqual(confirm, original)
+        self.assertRegex(str(card.format()[1]), "очеред|следующ")
+        await self.tap(original)
+        await self.tap(original, mid=card.mid)
+        self.codex.enqueue.assert_not_awaited()
+        with patch("bot.ensure_loaded", return_value="resumed"):
+            await self.tap(confirm, mid=card.mid)
+            await self.tap(confirm, mid=card.mid)
+        self.codex.enqueue.assert_awaited_once()
+        self.rpc.assert_not_awaited()
+
+    async def test_new_turn_invalidates_late_reply(self):
+        send, mid = await self.finish_while_typing()
+        self.codex.turns.return_value = {"data": [dict(self.turn, id="next"), self.turn]}
+        await self.tap(send, mid=mid)
+        self.assertFalse(self.inbox.cards)
+        self.codex.enqueue.assert_not_awaited()
+        self.rpc.assert_not_awaited()
+
     async def test_long_options_use_numbers_and_keep_full_answers(self):
         long_text = "Установить библиотеку в окружение проекта без внешних команд"
         options = ["Да", long_text, "Написать [другой] ответ"]
@@ -199,9 +282,17 @@ class Questions(unittest.IsolatedAsyncioTestCase):
 
     async def test_no_automatic_fallback_or_replay(self):
         send = await self.prepare()
-        self.rpc.side_effect = [{"ok": True, "id": LIVE_ID}, TimeoutError()]
+
+        async def unconfirmed(path, packet):
+            if packet["op"] == "async-id":
+                return {"ok": True, "id": LIVE_ID}
+            self.finish_turn()
+            raise TimeoutError()
+
+        self.rpc.side_effect = unconfirmed
         await self.tap(send)
         self.assertIn(q.UNKNOWN, self.tg.panel.await_args.args[1])
+        self.assertFalse(self.inbox.cards)
         await self.tap(send)
         self.assertEqual(self.rpc.await_count, 2)
         self.codex.enqueue.assert_not_awaited()
@@ -230,8 +321,10 @@ class Questions(unittest.IsolatedAsyncioTestCase):
             item = {"type": kind, "status": "accepted", field: [{"type": "text", "text": reply}]}
             self.assertFalse(q.pending(dict(self.turn, items=self.turn["items"] + [item]), FIELDS))
         self.turn["items"].append(item)
+        self.finish_turn()
         await self.tap(send)
         self.assertIn(q.STALE, self.tg.panel.await_args.args[1])
+        self.assertFalse(self.inbox.cards)
         self.rpc.assert_not_awaited()
         self.codex.enqueue.assert_not_awaited()
 

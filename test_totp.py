@@ -84,14 +84,20 @@ class Access(unittest.IsolatedAsyncioTestCase):
             totp.Session(self.store, 12)
 
     def test_throttle_across_restarts_and_stale_codes(self):
-        for _ in range(5):
+        for remaining in range(5, 0, -1):
+            self.assertEqual(self.session.attempts(), (remaining, 0))
             self.assertFalse(self.session.verify("999999", 59))
         restarted = totp.Session(self.store, 12)
+        self.assertEqual(restarted.attempts(), (0, 359))
         self.assertFalse(restarted.verify("287082", 59))
+        self.clock.return_value = 359
+        self.assertEqual(restarted.attempts(), (5, 0))
         self.clock.return_value = 1111111109
         self.assertFalse(restarted.verify("081804", 59))
+        self.assertEqual(restarted.attempts(), (4, 0))
         self.assertTrue(restarted.verify("081804", 1111111109))
-        self.assertFalse(totp.Session(self.store, 12).remaining())
+        self.assertEqual(restarted.attempts(), (5, 0))
+        self.assertTrue(totp.Session(self.store, 12).remaining())
 
     async def test_locked_startup_private_only_and_callback_barrier(self):
         await self.client.setup()
@@ -110,13 +116,19 @@ class Access(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.store.get("language"), "en")
         self.assertFalse(self.editor.mock_calls)
         self.assertNotIn("private title", str(self.tg.mock_calls))
-        for call in self.tg.panel.await_args_list[1:]:
+        self.assertIsNone(self.tg.panel.await_args_list[1].args[3])
+        self.assertIn("Message not sent", self.tg.panel.await_args.args[1])
+        for call in self.tg.panel.await_args_list[2:]:
             self.assertEqual(call.args[3], 456)
 
     async def test_one_prompt_across_topics_and_restart_then_remove_both_messages(self):
         await self.client.setup()
         self.tg.panel.assert_awaited_once_with(7, self.client.lock_prompt(), [], None)
+        self.tg.panel.return_value = 457
         await self.client.handle(self.message("/lock"))
+        self.tg.panel.assert_awaited_with(9, self.client.lock_prompt(), [], None)
+        self.tg.call.assert_awaited_once_with("deleteMessage", message_id=456)
+        self.tg.call.reset_mock()
         await self.client.handle(self.message("/unlock"))
         await self.client.handle(self.message("123456"))
         self.assertIn("Code rejected", self.tg.panel.await_args.args[1])
@@ -124,14 +136,79 @@ class Access(unittest.IsolatedAsyncioTestCase):
         self.tg.call.reset_mock()
         restarted = bot.Bot(self.tg, self.editor, self.store, totp.Session(self.store, 12))
         await restarted.setup()
-        for call in self.tg.panel.await_args_list[1:]:
-            self.assertEqual(call.args[3], 456)
+        for call in self.tg.panel.await_args_list[2:]:
+            self.assertEqual((call.args[0], call.args[3]), (9, 457))
         self.tg.call.return_value = True
         await restarted.handle(self.message("/unlock 287082", message_id=6))
-        self.assertCountEqual([c.kwargs["message_id"] for c in self.tg.call.await_args_list], [6, 456])
+        self.assertCountEqual([c.kwargs["message_id"] for c in self.tg.call.await_args_list], [6, 457])
         self.assertIsNone(self.store.get("lock_prompt"))
         await restarted.handle(self.message("/lock"))
         self.assertIsNone(self.tg.panel.await_args.args[3])
+
+    async def test_lock_out_feedback_includes_the_deadline_and_does_not_refresh_it(self):
+        for i in range(1, 6):
+            await self.client.handle(self.message("999999", message_id=i))
+            if i < 5:
+                self.assertIn(f"{5-i} of 5", self.tg.panel.await_args.args[1])
+        text = self.tg.panel.await_args.args[1]
+        self.assertIn("paused until", text)
+        self.assertIn(":05:59", text)
+        self.clock.return_value += 1
+        await self.client.handle(self.message("287082"))
+        self.assertEqual(self.tg.panel.await_args.args[1], text)
+        await self.client.handle(self.message("hello"))
+        self.assertIn(text, self.tg.panel.await_args.args[1])
+        await self.client.handle(self.button("history"))
+        self.assertEqual(self.tg.call.await_args.kwargs["text"], text)
+        self.assertLessEqual(len(text), 200)
+        self.assertFalse(self.session.remaining())
+        self.clock.return_value = 359
+        await self.client.handle(self.message("/unlock"))
+        self.assertNotIn("paused", self.tg.panel.await_args.args[1])
+
+    async def test_confirmation_does_not_wait_for_deletions_or_indexing(self):
+        blocked = asyncio.Event()
+        loading = asyncio.Event()
+        async def hold(*args, **kwargs):
+            await blocked.wait()
+            return True
+        async def scan(*args, **kwargs):
+            self.assertIn("Access granted", self.tg.send.await_args.args[1])
+            loading.set()
+            await blocked.wait()
+            return {"data":[]}
+        self.tg.call.side_effect = hold
+        self.tg.send.return_value = 100
+        self.editor.threads.side_effect = scan
+        task = asyncio.create_task(self.client.handle(self.message("287082")))
+        try:
+            await asyncio.wait_for(loading.wait(), 1)
+            self.assertIn("Loading chats", self.tg.send.await_args.args[1])
+            self.assertTrue(self.session.remaining())
+        finally:
+            blocked.set()
+            await task
+        self.assertEqual(self.tg.panel.await_args.args[3], 100)
+        expiry = self.session.expires
+        self.clock.return_value += 1
+        await self.client.handle(self.message("287082", message_id=6))
+        self.assertIn("Already unlocked", self.tg.send.await_args.args[1])
+        self.tg.call.assert_awaited_with("deleteMessage", message_id=6)
+        self.assertFalse(self.client.drafts)
+        self.assertEqual(self.session.expires, expiry)
+        self.assertNotIn("287082", str(self.tg.mock_calls))
+
+    async def test_restored_access_skips_lock_and_language_prompts(self):
+        self.store.put("panel_language", "en")
+        self.assertTrue(self.session.verify("287082", 59))
+        self.clock.return_value += 3600
+        restarted = bot.Bot(self.tg, self.editor, self.store, totp.Session(self.store, 12))
+        await restarted.session.run(restarted.setup)
+        self.assertTrue(restarted.ready)
+        self.tg.panel.assert_not_awaited()
+        self.assertEqual(restarted.session.expires, 59 + 43200)
+        await restarted.handle(self.message("/lock"))
+        self.assertFalse(totp.Session(self.store, 12).remaining())
 
     async def test_old_prompt_does_not_prevent_code_deletion_or_login(self):
         await self.client.setup()
@@ -210,7 +287,7 @@ class Access(unittest.IsolatedAsyncioTestCase):
         from test_questions import FIELDS, request_input
         self.clock.return_value = 1111111109
         await self.client.handle(self.message("/unlock 081804"))
-        self.tg.send.return_value = 5
+        self.tg.send.return_value = 55
         state = MagicMock()
         (state / "bridge").glob.return_value = [Path("/mock/window.sock")]
         self.enterContext(patch("questions.STATE", state))
@@ -234,6 +311,7 @@ class Access(unittest.IsolatedAsyncioTestCase):
             card.answers.append("draft")
         await self.client.handle(self.message("/lock"))
         self.assertFalse(inbox.cards)
+        self.tg.send.return_value = 5
         self.clock.return_value = 1111111111
         await self.client.handle(self.message("/unlock 050471"))
         self.assertTrue(self.session.remaining())
@@ -243,6 +321,11 @@ class Access(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.tg.send.await_count, 2)
         self.assertEqual(len(inbox.cards), 2)
         self.assertTrue(old.isdisjoint(inbox.cards))
+        # A reply to a retired card must not become an ordinary queued task.
+        old_card = {"message_id": 55, "from": {"id": self.tg.bot_id}}
+        await self.client.handle(self.message("late reply", reply_to_message=old_card))
+        self.editor.enqueue.assert_not_awaited()
+        self.assertIn("expired", self.tg.send.await_args.args[1])
         for key in old:
             await self.client.handle(self.button(f"q:{key}:0:0"))
         self.assertTrue(all(not card.answers for card in inbox.cards.values()))
@@ -277,7 +360,7 @@ class Access(unittest.IsolatedAsyncioTestCase):
         await self.client.handle(self.message("/lock"))
         await asyncio.wait_for(task, 1)
         self.assertNotIn("sensitive", str(self.tg.mock_calls))
-        for fn in (self.client.scan, self.client.quota, self.client.refresh_names,
+        for fn in (self.client.scan, self.client.compactions, self.client.quota, self.client.refresh_names,
                    self.client.retry_loads, self.client.inbox.poll):
             with patch("bot.asyncio.sleep", side_effect=asyncio.CancelledError):
                 with self.assertRaises(asyncio.CancelledError):

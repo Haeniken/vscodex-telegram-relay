@@ -35,8 +35,9 @@ class ViewsLanguage(unittest.TestCase):
             self.assertEqual(tuple(actions[k] for k in ("dialogs:0", "menu", "history", "language")), words)
             self.assertIn(expected, ui.dashboard(store, {"t": True}))
             self.assertIn("Пример", ui.dashboard(store, {}))
-        self.assertIn("Steer now", ui.controls(self.row, True)[0])
-        self.assertIn("Add to queue", ui.controls(self.row, False)[0])
+        self.assertIn("Send now", ui.controls(self.row, True)[0])
+        self.assertIn("Steer now", ui.controls(self.row, True, True)[0])
+        self.assertIn("Add to queue", ui.controls(self.row, False, True)[0])
         self.assertIn("10 minutes", ui.load_status("offline", True))
         self.assertIn("No answers", ui.history(self.row, []))
 

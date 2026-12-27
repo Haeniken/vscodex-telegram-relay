@@ -21,6 +21,30 @@ def refresh_buttons():
 refresh_buttons()
 
 
+def bot_commands(totp_enabled):
+    entries = [
+        ("menu", tr("Показать главное меню здесь", "Show the main menu here")),
+        ("home", tr("Открыть или создать тему управления", "Open or recreate the controls topic")),
+        ("dialogs", tr("Открыть список диалогов", "Browse chats")),
+        ("new", tr("Новый диалог в текущем проекте", "Start a new chat in this project")),
+        ("model", tr("Выбрать модель и силу размышления", "Change the model and effort for this chat")),
+        ("active", tr("Показать активные задачи", "Show active tasks")),
+        ("stop", tr("Остановить текущую задачу с подтверждением", "Stop the current task after confirmation")),
+        ("queue", tr("Посмотреть или изменить очередь диалога", "View or edit this chat's queue")),
+        ("limits", tr("Показать остаток лимитов и время сброса", "Check remaining quota and reset times")),
+        ("history", tr("История текущего диалога", "Show recent messages in this chat")),
+        ("draft", tr("Вернуть кнопки последнего черновика", "Show the latest draft controls")),
+        ("settings", tr("Настроить пересылку и уведомления", "Manage forwarding and notifications")),
+        ("language", tr("Сменить язык", "Change language")),
+    ]
+    if totp_enabled:
+        entries += [
+            ("unlock", tr("Войти по одноразовому коду", "Unlock with a one-time code")),
+            ("lock", tr("Закрыть доступ", "Lock access now")),
+        ]
+    return [{"command": name, "description": text} for name, text in entries]
+
+
 def shorten(text, width):
     text = " ".join(text.split())
     return text if len(text) <= width else text[:width-1].rstrip() + "…"
@@ -59,36 +83,80 @@ def dashboard(s, active):
 
 
 def settings(s):
-    def flag(k):
-        return "🟢" if s.get(k, True) else "⚪"
+    def flag(k, default=True):
+        return "🟢" if s.get(k, default) else "⚪"
     text = tr(
-        "**Настройки**\n\nНажмите на переключатель, чтобы изменить уведомления.\n\n"
+        "**Настройки**\n\nЕсли «Подтверждать отправку» выключено, текст и вложения в теме диалога сразу попадают в очередь. "
+        "Команды с / обрабатывает бот.\n\n"
+        "«Мои сообщения» пересылает текст из VS Code во все темы с включёнными уведомлениями. "
+        "Текст может содержать личные данные.\n\n"
         "В Telegram остаются **{} последних тем**. "
         "Когда появится следующая, бот удалит самую старую вместе с сообщениями. "
         "Переписка в VS Code сохранится.",
-        "**Settings**\n\nTap a toggle to change notifications.\n\n"
+        "**Settings**\n\nWhen “Confirm sending” is off, text and attachments in chat topics go straight to the queue. "
+        "The bot handles slash commands locally.\n\n"
+        "“My messages” forwards your text from VS Code to all unmuted topics. "
+        "It may contain private information.\n\n"
         "Telegram keeps the **{} most recent topics**. When a new topic opens, the bot deletes "
         "the oldest topic and its messages. Your chats stay in VS Code.")
+    text += tr(
+        "\n\nЧтобы получать только ответы и вопросы, включите «Ответы и ход работы» "
+        "и отключите «Сводки рассуждений» и «Ход работы и планы».",
+        "\n\nFor replies and questions only, keep “Answers and progress” on "
+        "and turn off “Reasoning summaries” and “Progress and plans”.")
+    text += tr(
+        "\n\n«Изменения лимитов» включает уведомления. Кнопка ниже переключает режим "
+        "между отдельными сообщениями и одной карточкой.",
+        "\n\nEnable “Limit changes” for notifications. Tap “Limits” to switch between separate messages "
+        "and updates to one card.")
+    quota_mode = (tr("Лимиты · Одна карточка", "Limits · One card") if s.get("quota_card_mode", False)
+                  else tr("Лимиты · Отдельные сообщения", "Limits · Separate messages"))
     return (text.format(s.max_topics),
             [[(flag("relay") + tr(" Ответы и ход работы", " Answers and progress"), "relay")],
+             [(flag("my_messages", False) + tr(" Мои сообщения", " My messages"), "my_messages")],
+             [(flag("confirm_send", False) + tr(" Подтверждать отправку", " Confirm sending"),
+               "confirm_send:off" if s.get("confirm_send", False) else "confirm_send:on")],
+             [(tr("＋ Новые диалоги", "＋ New chats"), "defaults")],
              [(flag("alerts") + tr(" Изменения лимитов", " Limit changes"), "alerts")],
+             [(quota_mode, "settings:quota_card")],
+             [(flag("summaries") + tr(" Сводки рассуждений", " Reasoning summaries"), "settings:summaries")],
+             [(flag("progress") + tr(" Ход работы и планы", " Progress and plans"), "settings:progress")],
              [(tr("🌐 Язык", "🌐 Language"), "language")],
              [(tr("‹ Главная", "‹ Home"), "menu")]])
 
 
-def controls(row, active):
+def queue_buttons(key, active):
+    buttons = [(tr("Отменить", "Cancel"), "withdraw:" + key)]
     if active:
+        buttons.insert(0, (tr("Отправить сейчас", "Send now"), "promote:" + key))
+    return [buttons]
+
+
+def controls(row, active, confirm_send=False, *, resume=None):
+    if resume:
+        hint = tr("⏸ Очередь на паузе. Можно изменить или удалить сообщения. Для запуска нажмите **Продолжить**.",
+                  "⏸ Queue paused. Edit or remove messages, then tap **Resume** to start.")
+    elif not confirm_send:
+        hint = tr("Текст, фото и файлы JPG, PNG, WebP, MD и TXT сразу попадут в очередь. Пока сообщение ждёт, его можно отменить.",
+                  "Text, photos and JPG, PNG, WebP, MD and TXT files go straight to the queue. You can cancel a waiting message.")
+        if active:
+            hint += tr("\n\n🟢 Чтобы уточнить текущую задачу, нажмите **Отправить сейчас**.",
+                       "\n\n🟢 To steer the current task, tap **Send now**.")
+    elif active:
         hint = tr("🟢 Задача выполняется\n\nОтправьте уточнение и нажмите **Скорректировать сейчас**.",
                   "🟢 Task in progress\n\nSend a correction and tap **Steer now**.")
     else:
-        hint = tr("Нажмите **В очередь** после ввода текста. Бот загрузит диалог в открытом проекте VS Code. "
+        hint = tr("Пришлите текст, фото или файл и нажмите **В очередь**. Бот загрузит диалог в открытом проекте VS Code. "
                   "Если в очереди уже есть сообщения, загрузка запустит их обработку.",
-                  "Enter your message and tap **Add to queue**. The bot will load the chat in the open "
+                  "Send text, a photo or a file and tap **Add to queue**. The bot will load the chat in the open "
                   "VS Code project. Loading the chat starts processing any messages already in the queue.")
     mute = tr("🔔 Включить", "🔔 Unmute") if row["muted"] else tr("🔕 Тишина", "🔕 Mute")
     rows = [[(tr("История", "History"), "history"), (tr("Очередь", "Queue"), "queue")],
-            [(tr("＋ Новый диалог", "＋ New chat"), "new"), (mute, "mute")]]
-    if active:
+            [(tr("＋ Новый диалог", "＋ New chat"), "new"), (mute, "mute")],
+            [(tr("Модель и уровень", "Model and effort"), "model")]]
+    if resume:
+        rows.append([(tr("▶ Продолжить", "▶ Resume"), resume)])
+    elif active:
         rows.append([(tr("Остановить задачу", "Stop task"), "stop")])
     else:
         rows.append([(tr("↥ Загрузить в Codex", "↥ Load in Codex"), "load")])
@@ -99,8 +167,15 @@ def destination(row):
     return f"topic:{row['topic']}" if row["topic"] else f"open:{row['idx']}"
 
 
+def compaction_notice():
+    return tr("**⏳ Сжатие контекста**\n\nЭто может занять несколько минут. Повторять запрос не нужно.",
+              "**⏳ Compacting context**\n\nThis may take a few minutes. No need to resend your message.")
+
+
 def load_status(state, waiting=False):
     message = {
+        "paused": tr("⏸ Очередь на паузе. Для запуска нажмите «Продолжить».",
+                     "⏸ Queue paused. Tap Resume to start."),
         "resumed": tr("Диалог загружен в Codex.", "Chat loaded in Codex."),
         "active": tr("Задача выполняется.", "Task in progress."),
         "idle": tr("Диалог уже загружен в Codex.", "Chat already loaded in Codex."),
@@ -127,6 +202,7 @@ def load_status(state, waiting=False):
 
 
 _HEADINGS = {
+    "**👤 Вы**": "**👤 You**",
     "**💬 Ход работы**": "**💬 Progress**",
     "**✅ Ответ**": "**✅ Answer**",
     "**✍️ Промежуточный ответ**": "**✍️ Partial answer**",
@@ -150,9 +226,14 @@ def dialog_message(row, body):
 
 
 def history(row, recent, limit=6000):
-    """Trim the oldest text first, keeping the heading and dialog name together."""
+    """Keep up to three recent messages from each side, in conversation order."""
     messages = []
-    for body in reversed(recent[-3:]):
+    counts = {False: 0, True: 0}
+    for body in reversed(recent):
+        own = body.startswith("**👤 Вы**\n\n")
+        if counts[own] >= 3:
+            continue
+        counts[own] += 1
         message = dialog_message(row, body)
         if len(message) > limit:
             heading, _, text = message.partition("\n\n")

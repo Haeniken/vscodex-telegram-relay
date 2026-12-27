@@ -76,6 +76,7 @@ class Control(unittest.IsolatedAsyncioTestCase):
                              "message":msg(topic=topic,user=42),"data":data}})
 
     async def test_steer_not_queue(self):
+        self.store.put("confirm_send", True)
         binding = ("sock","tid1")
         with patch("bot.active_sessions",AsyncMock(return_value={"A":binding})), \
                 patch("bot.live_action",AsyncMock(return_value="stale")) as live:
@@ -89,6 +90,7 @@ class Control(unittest.IsolatedAsyncioTestCase):
             self.ob.enqueue.assert_not_awaited()
 
     async def test_queue_requires_click_and_scoped(self):
+        self.store.put("confirm_send", True)
         with patch("bot.active_sessions",AsyncMock(return_value={})), \
                 patch("bot.ensure_loaded",AsyncMock(return_value="resumed")) as load:
             await self.bot.handle({"message":msg(topic=10)})
@@ -122,6 +124,87 @@ class Control(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.tg.send.call_args.args[0],9)
         self.assertIn("after", self.tg.send.call_args.args[1])
         self.ob.enqueue.assert_not_awaited()
+
+    async def test_quota_mode_switch_is_independent_of_alerts(self):
+        self.tg.panel.return_value = 88
+        self.store.put("alerts", False)
+        for enabled, label in ((True, "Лимиты · Одна карточка"), (False, "Лимиты · Отдельные сообщения")):
+            await self.tap(9, "settings:quota_card")
+            buttons = {action: text for line in self.tg.panel.await_args.args[2] for text, action in line}
+            self.assertEqual(buttons["settings:quota_card"], label)
+            self.assertEqual(self.store.get("quota_card_mode"), enabled)
+            self.assertFalse(self.store.get("alerts"))
+            self.assertTrue(buttons["confirm_send:on"].startswith("⚪"))
+
+    async def test_repeated_confirmation_buttons_are_idempotent(self):
+        self.tg.panel.return_value = 88
+        for action, expected in (("confirm_send:off", False), ("confirm_send:off", False),
+                                 ("confirm_send:on", True), ("confirm_send:on", True),
+                                 ("confirm_send", True), ("confirm_send:invalid", True)):
+            await self.tap(9, action)
+            self.assertIs(self.store.get("confirm_send"), expected)
+        self.ob.enqueue.assert_not_awaited()
+
+    async def test_independent_notification_filters_and_no_backfill(self):
+        self.tg.panel.return_value = 88
+        self.tg.send.return_value = 89
+        row = self.store.dialog("A")
+        turn = {"id": "t", "startedAt": bot.now(), "items": [
+            {"type": "reasoning", "summary": ["summary-one"]},
+            {"type": "agentMessage", "phase": "commentary", "text": "working"},
+        ]}
+        self.ob.turns.return_value = {"data": [turn]}
+        await self.tap(9, "settings:summaries")
+        buttons = {action: label for line in self.tg.panel.await_args.args[2] for label, action in line}
+        self.assertTrue(buttons["settings:summaries"].startswith("⚪"))
+        self.assertTrue(buttons["settings:progress"].startswith("🟢"))
+        self.assertFalse(self.store.get("summaries", True))
+        self.bot = bot.Bot(self.tg, self.ob, self.store)
+        await self.bot.observe(row, False, bot.now())
+        self.tg.send.assert_awaited_once()
+        self.assertIn("working", self.tg.send.await_args.args[1])
+        await self.tap(9, "history")
+        self.assertIn("summary-one", self.tg.send.await_args.args[1])
+        self.tg.send.reset_mock()
+        await self.tap(9, "settings:summaries")
+        await self.tap(9, "settings:progress")
+        turn["items"].extend([
+            {"type": "reasoning", "summary": ["summary-two"]},
+            {"type": "plan", "text": "hidden plan"},
+            {"type": "agentMessage", "phase": "commentary", "text": "hidden progress"},
+            {"type": "agentMessage", "phase": "partial_answer", "text": "hidden partial"},
+            {"type": "agentMessage", "phase": "final_answer", "text": "ready"},
+        ])
+        await self.bot.observe(row, False, bot.now())
+        await self.tap(9, "settings:progress")
+        await self.bot.observe(row, False, bot.now())
+        self.assertEqual(self.tg.send.await_count, 2)
+        self.assertIn("summary-two", self.tg.send.await_args_list[0].args[1])
+        self.assertIn("ready", self.tg.send.await_args_list[1].args[1])
+        self.ob.enqueue.assert_not_awaited()
+
+    async def test_filtered_updates_keep_questions_and_steer_replies(self):
+        self.store.put("summaries", False)
+        self.store.put("progress", False)
+        self.store.put("follow:A", {"turn": "t", "hash": bot.fingerprint("edit"), "mid": 77, "topic": 9})
+        turn = {"id": "t", "startedAt": bot.now(), "items": [
+            {"type": "userMessage", "content": [{"type": "text", "text": "edit"}]},
+            {"type": "reasoning", "summary": ["skip"]},
+            {"type": "agentMessage", "phase": "commentary", "text": "acknowledged"},
+            {"type": "agentMessage", "phase": "commentary", "questions": [{"title": "Which one?"}]},
+            {"type": "agentMessage", "phase": "final_answer", "text": "All done?"},
+        ]}
+        self.ob.turns.return_value = {"data": [turn]}
+        self.tg.send.return_value = 90
+        with patch("questions.active_sessions", AsyncMock(return_value={})):
+            await self.bot.observe(self.store.dialog("A"), False, bot.now())
+        sent = self.tg.send.await_args_list
+        self.assertEqual(len(sent), 3)
+        self.assertEqual(sent[0].kwargs["reply_to"], 77)
+        self.assertIsNone(self.store.get("follow:A"))
+        self.assertIn("Which one?", sent[1].args[1])
+        self.assertIn("All done?", sent[2].args[1])
+        self.assertEqual(len(self.bot.inbox.cards), 1)
 
     async def test_no_history_for_old_thread_reopened(self):
         self.ob.turns.return_value={"data":[dict(id="old",startedAt=bot.now()-600,
@@ -299,6 +382,17 @@ class Control(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(self.bot.pending_loads)
             self.assertEqual(load.await_count, 3)
         self.ob.enqueue.assert_not_awaited()
+
+    async def test_no_retry_after_edit_with_same_submission_id(self):
+        item = {"id": "one", "input": [{"type": "text", "text": "original"}]}
+        self.ob.queued.return_value = [item]
+        with patch("bot.ensure_loaded", AsyncMock(return_value="cold")) as load:
+            await self.bot.load_dialog("B", "one")
+            self.assertIn("B", self.bot.pending_loads)
+            item["input"][0]["text"] = "changed in VS Code"
+            await self.bot.retry_loads()
+            self.assertNotIn("B", self.bot.pending_loads)
+            load.assert_awaited_once_with("B")
 
     async def test_no_retry_after_queue_change_expiry_or_uncertain_resume(self):
         for state, updated, delta in (("cold",[],0),("project",[{"id":"other"}],0),

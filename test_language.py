@@ -46,13 +46,28 @@ class LanguageFlow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(i18n.language(),"en")
         await self.tap("settings")
         self.assertIn("Language", str(self.tg.panel.await_args))
-        for command in ("/language", "/start"):
-            await self.b.handle({"message":dict(self.message(1),text=command)})
-            self.assertIn("language:ru", str(self.tg.panel.await_args))
+        await self.b.handle({"message":dict(self.message(1),text="/start")})
+        self.assertIn("Settings", str(self.tg.panel.await_args))
+        await self.b.handle({"message":dict(self.message(1),text="/language")})
+        self.assertIn("language:ru", str(self.tg.panel.await_args))
         await self.tap("language:ru")
         self.assertEqual(self.store.get("language"),"ru")
         self.assertIn("Настройки", str(self.tg.panel.await_args))
         self.ob.enqueue.assert_not_awaited()
+
+    async def test_old_control_topic_migrates_language_without_another_prompt(self):
+        for language, title in (("ru", "Codex · Управление и лимиты"), ("en", "Codex · Controls and limits")):
+            self.store.db.execute("DELETE FROM kv")
+            self.store.put("control", 7)
+            self.store.put("control_title", title)
+            self.tg.reset_mock()
+            for _ in range(2):
+                client = bot.Bot(self.tg, self.ob, self.store)
+                await client.setup()
+                self.assertEqual(self.store.get("language"), language)
+                self.assertEqual(i18n.language(), language)
+            self.tg.panel.assert_awaited_once()
+            self.assertNotIn("language:", str(self.tg.panel.await_args))
 
     async def test_switch_never_posts_old_answers_or_translates_content(self):
         self.store.put("language","en")

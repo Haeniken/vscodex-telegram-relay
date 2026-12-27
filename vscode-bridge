@@ -1,5 +1,7 @@
 #!/usr/bin/python3 -I
 """Keep VS Code's stdio server. Accept only fixed, guarded actions via a local socket."""
+import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -15,9 +17,15 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 
 MAX_LINE = 1024 * 1024   # Larger editor frames pass through without JSON decoding.
 MAX_REQUEST = 65536
+MAX_IMAGE_BYTES = 6 * 1024 * 1024
+MAX_TEXT_BYTES = 128 * 1024 + 4096
+# Allow base64 and escaped Unicode, plus JSON framing. Keep ordinary requests at 64 KiB.
+MAX_ATTACHMENT_REQUEST = 10 * 1024 * 1024
+MAX_SERVER_LINE = 2 * MAX_ATTACHMENT_REQUEST
 TIMEOUT = 5.0
 NEW_TIMEOUT = 20.0
 
@@ -72,6 +80,42 @@ class RpcFailure(Exception):
 
 def text_input(text):
     return [{"type": "text", "text": text, "text_elements": []}]
+
+
+def valid_attachments(parts):
+    if not isinstance(parts, list) or not 1 <= len(parts) <= 10:
+        return False
+    images, texts = MAX_IMAGE_BYTES, MAX_TEXT_BYTES
+    for part in parts:
+        if not isinstance(part, dict):
+            return False
+        if part.get("type") == "image" and set(part) == {"type", "url"}:
+            if not isinstance(part["url"], str):
+                return False
+            prefix, _, data = part["url"].partition(",")
+            if (prefix not in ("data:image/png;base64", "data:image/jpeg;base64", "data:image/webp;base64")
+                    or not data or len(data) > 4 * ((images + 2) // 3)):
+                return False
+            try:
+                decoded = base64.b64decode(data, validate=True)
+            except ValueError:
+                return False
+            images -= len(decoded)
+            if images < 0 or base64.b64encode(decoded).decode("ascii") != data:
+                return False
+        elif part.get("type") == "text" and set(part) == {"type", "text", "text_elements"}:
+            text = part["text"]
+            if not isinstance(text, str) or not text.strip() or part["text_elements"] != []:
+                return False
+            try:
+                texts -= len(text.encode("utf-8"))
+            except UnicodeError:
+                return False
+            if texts < 0:
+                return False
+        else:
+            return False
+    return True
 
 
 def valid_questions(questions):
@@ -151,6 +195,7 @@ class Bridge:
         self.questions = {}  # Server request IDs stay inside this process.
         self.answered = set()  # Ignore late editor responses until the server reuses the ID.
         self.async_items = {}
+        self.compactions = {}  # Only running items, never historical turns or their text.
         self.state = threading.Lock()
         self.writer = threading.Lock()
         self.loading = threading.Lock()
@@ -174,12 +219,13 @@ class Bridge:
             elif msg.get("method") in ("thread/start", "thread/resume", "thread/read"):
                 self.editor_requests.add(msg["id"])
             elif msg.get("method") == "turn/interrupt" and isinstance(msg.get("params"), dict):
-                self.drop_questions(msg["params"].get("threadId"), msg["params"].get("turnId"))
+                self.interrupt(msg["params"].get("threadId"), msg["params"].get("turnId"))
 
-    def drop_questions(self, thread, turn):
+    def interrupt(self, thread, turn):
         # Caller holds the state lock.
         if isinstance(thread, str) and isinstance(turn, str):
             self.async_items.pop((thread, turn), None)
+            self.compactions.pop((thread, turn), None)
         for rid, q in list(self.questions.items()):
             if (q["threadId"], q["turnId"]) == (thread, turn):
                 del self.questions[rid]
@@ -190,7 +236,18 @@ class Bridge:
                 or self.active.get(thread) != turn or not isinstance(item, dict)):
             return
         pair = thread, turn
-        if method == "item/completed" and item.get("type") == "agentMessage":
+        if item.get("type") == "contextCompaction":
+            item_id = item.get("id")
+            if not isinstance(item_id, str) or not item_id or len(item_id) > 256:
+                return
+            current = self.compactions.get(pair, {})
+            if method == "item/started" and current.get("itemId") != item_id:
+                started = params.get("startedAtMs", time.time_ns() // 1_000_000)
+                if type(started) is int and started > 0:
+                    self.compactions[pair] = {"turnId": turn, "itemId": item_id, "startedAtMs": started}
+            elif method == "item/completed" and current.get("itemId") == item_id:
+                del self.compactions[pair]
+        elif method == "item/completed" and item.get("type") == "agentMessage":
             questions = question_set(item.get("questions"))
             item_id = item.get("id")
             if questions and isinstance(item_id, str) and item_id.startswith("call_"):
@@ -254,6 +311,9 @@ class Bridge:
                 turn = params.get("turn")
                 if method in ("item/started", "item/completed"):
                     self.track_item(method, params)
+                elif (method == "thread/compacted" and isinstance(thread, str)
+                      and isinstance(params.get("turnId"), str)):
+                    self.compactions.pop((thread, params["turnId"]), None)
                 elif method == "serverRequest/resolved":
                     resolved = params.get("requestId")
                     if type(resolved) in (int, str) and self.questions.get(resolved, {}).get("threadId") == thread:
@@ -289,9 +349,10 @@ class Bridge:
                         and (status is None or isinstance(status, dict) and status.get("type") == "active")
                         and isinstance(last.get("id"), str) and last["id"]):
                     self.active[thread["id"]] = last["id"]
-            for pair in list(self.async_items):
-                if self.active.get(pair[0]) != pair[1]:
-                    del self.async_items[pair]
+            for entries in (self.async_items, self.compactions):
+                for pair in list(entries):
+                    if self.active.get(pair[0]) != pair[1]:
+                        del entries[pair]
             for request_id, q in list(self.questions.items()):
                 if self.active.get(q["threadId"]) != q["turnId"]:
                     del self.questions[request_id]
@@ -300,7 +361,12 @@ class Bridge:
     def request(self, req):
         if req == {"op": "list"}:
             with self.state:
-                return {"active": self.active.copy(), "known": list(self.known)}
+                result = {"active": self.active.copy(), "known": list(self.known),
+                          "canSetModel": True, "canResumeQueue": True, "canCheckQueueHead": True,
+                          "canAttachments": True}
+                if self.compactions:
+                    result["compactions"] = {tid: item.copy() for (tid, _), item in self.compactions.items()}
+                return result
         if req == {"op": "questions"}:
             with self.state:
                 return {"pending": list(self.questions.values())}
@@ -316,14 +382,25 @@ class Bridge:
             return failure("stale")
         if isinstance(req, dict) and req.get("op") == "answer":
             return self.answer(req)
-        if isinstance(req, dict) and req.get("op") in ("locate", "resume"):
+        if isinstance(req, dict) and req.get("op") in ("locate", "resume", "resume_queue"):
             thread = req.get("threadId")
-            if (set(req) != {"op", "threadId"} or not isinstance(thread, str)
+            keys = {"op", "threadId"}
+            if req["op"] == "resume_queue":
+                keys.update(("submissionId", "headSnapshot"))
+                submission = req.get("submissionId")
+                snapshot = req.get("headSnapshot")
+                if not isinstance(snapshot, str) or not re.fullmatch(r"[a-f0-9]{20}", snapshot):
+                    return failure("rejected")
+                if not isinstance(submission, str) or not submission.strip() or len(submission) > 256:
+                    return failure("rejected")
+            if (set(req) != keys or not isinstance(thread, str)
                     or not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", thread)):
                 return failure("rejected")
             if not self.loading.acquire(blocking=False):
                 return failure("busy")
             try:
+                if req["op"] == "resume_queue":
+                    return self.resume_queue(thread, submission, snapshot, time.monotonic() + TIMEOUT)
                 resume = req["op"] == "resume"
                 return self.load(thread, resume, time.monotonic() + (NEW_TIMEOUT if resume else TIMEOUT))
             except RpcFailure as exc:
@@ -340,29 +417,48 @@ class Bridge:
                 return {"ok": True, "models": self.catalog(time.monotonic() + TIMEOUT)}
             except RpcFailure as exc:
                 return failure(str(exc))
-        if not isinstance(req, dict) or req.get("op") not in ("steer", "stop", "new"):
+        if not isinstance(req, dict) or req.get("op") not in ("steer", "stop", "new", "set_model"):
             return failure("rejected")
         op = req["op"]
         keys = {"op", "threadId"}
-        if op == "new":
+        if op in ("new", "set_model"):
             keys.update(("model", "effort"))
         else:
             keys.add("turnId")
-        if op != "stop":
+        if op in ("new", "steer"):
             keys.add("text")
-        if set(req) != keys or not all(isinstance(s, str) and s.strip() for s in req.values()):
+            if "attachments" in req:
+                keys.add("attachments")
+                if not valid_attachments(req["attachments"]):
+                    return failure("rejected")
+        if set(req) != keys:
             return failure("rejected")
+        for key in keys - {"attachments"}:
+            if key == "text" and "attachments" in req and req[key] == "":
+                continue
+            if not isinstance(req[key], str) or not req[key].strip():
+                return failure("rejected")
         thread, turn = req["threadId"], req.get("turnId", "")
         if len(req.get("text", "")) > 4096 or len(thread) > 256 or len(turn) > 256:
             return failure("rejected")
+        if op in ("new", "steer"):
+            inputs = (text_input(req["text"]) if req["text"] else []) + req.get("attachments", [])
         try:
             if op == "new":
-                return self.new_thread(thread, req["text"], req["model"], req["effort"],
+                return self.new_thread(thread, inputs, req["model"], req["effort"],
                                        time.monotonic() + NEW_TIMEOUT)
             end = time.monotonic() + TIMEOUT
+            if op == "set_model":
+                if not self.loading.acquire(blocking=False):
+                    return failure("busy")
+                try:
+                    return self.set_model(thread, req["model"], req["effort"], end)
+                finally:
+                    self.loading.release()
             if op == "steer":
                 result = self._rpc("turn/steer", {"threadId": thread, "expectedTurnId": turn,
-                                   "input": text_input(req["text"])}, end, (thread, turn))
+                                   "clientUserMessageId": "relay-" + str(uuid.uuid4()),
+                                   "input": inputs}, end, (thread, turn))
                 accepted = result.get("turnId") == turn
             else:
                 result = self._rpc("turn/interrupt", {"threadId": thread, "turnId": turn},
@@ -370,7 +466,7 @@ class Bridge:
                 accepted = result == {}
                 if accepted:
                     with self.state:
-                        self.drop_questions(thread, turn)
+                        self.interrupt(thread, turn)
             return {"ok": True} if accepted else failure("rejected")
         except RpcFailure as exc:
             return failure(str(exc))
@@ -495,7 +591,57 @@ class Bridge:
             self.remember(thread)
         return {"ok": True, "status": "resumed"}
 
-    def new_thread(self, source, text, model, effort, end):
+    def resume_queue(self, tid, submission, snapshot, end):
+        # Never substitute a different submission if the displayed head went away.
+        with self.state:
+            cwd = self.known.get(tid)
+            if not cwd or tid in self.active:
+                return failure("stale")
+        info = self._rpc("thread/read", {"threadId": tid, "includeTurns": False}, end).get("thread")
+        if self.check_project(info, tid) != "idle":
+            return failure("stale")
+        head = self._rpc("thread/queue/list", {"threadId": tid, "limit": 1}, end).get("data")
+        if (not isinstance(head, list) or len(head) != 1 or not isinstance(head[0], dict)
+                or head[0].get("id") != submission):
+            return failure("stale")
+        # Match ChatQueue.snapshot([item]). Edits preserve the submission ID.
+        if hashlib.sha256(json.dumps(head, sort_keys=True).encode()).hexdigest()[:20] != snapshot:
+            return failure("stale")
+        with self.state:
+            if self.known.get(tid) != cwd or tid in self.active:
+                return failure("stale")
+        params = {"threadId": tid, "queuedSubmissionId": submission}
+        turn = self._rpc("thread/queue/start", params, end, (tid, None)).get("turn")
+        if (not isinstance(turn, dict) or not isinstance(turn.get("id"), str) or not turn["id"].strip()
+                or turn.get("status") not in ("inProgress", "completed")):
+            return failure("rejected")
+        return {"ok": True}
+
+    def set_model(self, tid, model, effort, end):
+        # Only the owning process can configure future turns in an already loaded chat.
+        with self.state:
+            cwd = self.known.get(tid)
+        if not cwd:
+            return failure("stale")
+        read = {"threadId": tid, "includeTurns": False}
+        before = self._rpc("thread/read", read, end).get("thread")
+        if self.check_project(before, tid) not in ("idle", "active"):
+            return failure("stale")
+        if not any(row["model"] == model and effort in row["efforts"] for row in self.catalog(end)):
+            return failure("unavailable")
+        with self.state:
+            if self.known.get(tid) != cwd:
+                return failure("stale")
+        settings = {"threadId": tid, "model": model, "effort": effort}
+        if self._rpc("thread/settings/update", settings, end) != {}:
+            return failure("rejected")
+        after = self._rpc("thread/read", read, end).get("thread")
+        if (self.check_project(after, tid) not in ("idle", "active") or after["cwd"] != cwd
+                or after.get("model") != model or after.get("reasoningEffort") != effort):
+            return failure("mismatch")
+        return {"ok": True}
+
+    def new_thread(self, source, inputs, model, effort, end):
         with self.state:
             cwd = self.known.get(source)
             existing = set(self.known) | set(self.active)
@@ -525,7 +671,8 @@ class Bridge:
             return failure("rejected")
         with self.state:
             self.remember(thread)
-        result = self._rpc("turn/start", {"threadId": tid, "input": text_input(text),
+        result = self._rpc("turn/start", {"threadId": tid, "input": inputs,
+                                          "clientUserMessageId": "relay-" + str(uuid.uuid4()),
                                           "model": model, "effort": effort}, end)
         turn = result.get("turn")
         if (not isinstance(turn, dict) or turn.get("status") not in ("inProgress", "completed")
@@ -588,8 +735,10 @@ class Bridge:
                 self.stdin.close()
 
     def forward_output(self, src):
+        # A queue head or turn can include the entire input. Match large replies
+        # (even late ones) before forwarding any bytes to the editor.
         continuation = False
-        while data := src.readline(MAX_LINE):
+        while data := src.readline(MAX_SERVER_LINE):
             complete = data.endswith(b"\n")
             if continuation or not complete or not self.observe(data):
                 send_all(1, data)
@@ -601,10 +750,18 @@ class Handler(socketserver.StreamRequestHandler):
 
     def handle(self):
         try:
-            line = self.rfile.readline(MAX_REQUEST + 1)
-            if len(line) > MAX_REQUEST or not line.endswith(b"\n"):
+            line = self.rfile.readline(MAX_ATTACHMENT_REQUEST + 1)
+            if len(line) > MAX_ATTACHMENT_REQUEST or not line.endswith(b"\n"):
                 raise ValueError
-            result = self.server.bridge.request(json.loads(line))
+            req = json.loads(line)
+            if len(line) > MAX_REQUEST:
+                if (not isinstance(req, dict) or req.get("op") not in ("new", "steer")
+                        or "attachments" not in req):
+                    raise ValueError
+                ordinary = {key: value for key, value in req.items() if key != "attachments"}
+                if len(json.dumps(ordinary).encode()) + 1 > MAX_REQUEST:
+                    raise ValueError
+            result = self.server.bridge.request(req)
         except (OSError, ValueError, RecursionError):
             result = failure("rejected")
         try:

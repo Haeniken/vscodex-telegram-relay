@@ -64,6 +64,19 @@ class NewDialog(unittest.IsolatedAsyncioTestCase):
         await self.reply()
         return self.choose("Создать и запустить")
 
+    async def test_unaddressed_input_and_expired_invitation_cannot_start_work(self):
+        await self.tap("new")
+        await self.tap(self.choose("Model A"))
+        await self.tap(self.choose("Высокий"))
+        ref = message(10, self.b.new_prompts[10].mid, 42)
+        body = dict(message(10, 20, 123), text="Тест")
+        await self.b.handle({"message": body})
+        self.assertIn("не отправлен", self.tg.send.await_args.args[1])
+        self.b.clear_pending()
+        await self.b.handle({"message": dict(body, reply_to_message=ref)})
+        self.assertIn("не отправлен", self.tg.send.await_args.args[1])
+        self.b.codex.enqueue.assert_not_awaited()
+
     async def test_confirmation_and_idempotency(self):
         run = await self.prepare()
         self.rpc.assert_awaited_once_with(WINDOW, {"op":"models","threadId":"X"})
@@ -128,7 +141,7 @@ class NewDialog(unittest.IsolatedAsyncioTestCase):
             dict(MODELS[0], efforts=["high", "ultra", "persistent"]), MODELS[1]]}
         await self.tap("new")
         await self.tap(self.choose("Model A"))
-        key = self.choose("⚡ Ultra")
+        key = self.choose("Ultra")
         await self.tap(key)
         await self.tap(self.choose("Модель"))
         await self.tap(self.choose("Model B"))
@@ -136,6 +149,29 @@ class NewDialog(unittest.IsolatedAsyncioTestCase):
         await self.tap(key)
         self.assertIsNone(self.b.new_prompts[10].effort)
         self.rpc.assert_awaited_once()
+
+    async def test_existing_model_change_is_confirmed_and_not_a_new_chat(self):
+        self.b.codex.model_settings.return_value = ("b", "medium")
+        self.rpc.side_effect = [{"canSetModel": True}, {"ok": True, "models": MODELS}, {"ok": True}]
+        await self.b.handle({"message": dict(message(10, 5, 123), text="/model")})
+        self.assertIn("Model B", self.tg.panel.await_args.args[1])
+        await self.tap(self.choose("Model A"))
+        await self.tap(self.choose("Высокий"))
+        self.assertEqual(self.rpc.await_count, 2)
+        key, mid = self.choose("Применить"), self.b.new_prompts[10].mid
+        await self.tap(key, topic=20, mid=mid)
+        await self.tap(key, mid=mid)
+        await self.tap(key, mid=mid)
+        self.assertEqual(self.rpc.await_count, 3)
+        self.rpc.assert_awaited_with(WINDOW, {"op":"set_model", "threadId":"X", "model":"a", "effort":"high"})
+        self.b.codex.enqueue.assert_not_awaited()
+
+    async def test_old_bridge_explains_how_to_enable_model_switching(self):
+        self.rpc.return_value = {"known": ["X"]}
+        await self.b.handle({"message": dict(message(10, 5, 123), text="/model")})
+        self.assertIn("Developer: Reload Window", self.tg.send.await_args.args[1])
+        self.b.codex.enqueue.assert_not_awaited()
+        self.rpc.assert_awaited_once_with(WINDOW, {"op": "list"})
 
     async def test_two_topics_and_paging(self):
         self.rpc.return_value = {"ok": True, "models": MODELS + [

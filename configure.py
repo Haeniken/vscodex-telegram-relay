@@ -104,6 +104,7 @@ def configure_totp(config, store, action, hours):
         confirm(tr("Отключить TOTP и удалить ключ? [д/Н] ", "Disable TOTP and remove the key? [y/N] "))
         settings.save(replace(config, totp_enabled=False))
         settings.TOTP_SECRET.unlink(missing_ok=True)
+        store.put("totp", None)
         print(tr("TOTP отключён.", "TOTP disabled."))
         return
 
@@ -180,6 +181,7 @@ async def configure(action=None, hours=None):
         # Do not replay older commands from the Telegram batch that contained /start.
         store = Store(config.database)
         try:
+            totp.revoke(store)
             store.put("offset", next_update)
             store.put("language", i18n.language())
         finally:

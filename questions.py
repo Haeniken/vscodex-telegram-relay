@@ -79,6 +79,7 @@ class Card:
     mid: int = 0
     expires: float = field(default_factory=lambda: time.time() + 3600)
     event: str | None = None
+    followup: bool = False
 
     def format(self):
         step = len(self.answers)
@@ -88,7 +89,11 @@ class Card:
             for q, answer in zip(self.questions, self.answers):
                 lines.extend(["", literal(shorten(safe(q["title"]), 180)),
                               "> " + literal(shorten(safe(answer), 320))])
-            if self.binding:
+            if self.followup:
+                button = tr("Отправить в очередь", "Add to queue")
+                lines += ["", tr("Задача уже завершилась. Можно отправить вопрос и ваш ответ следующим сообщением в этот диалог.",
+                                 "The task has finished. You can send the question and your reply as the next message in this chat.")]
+            elif self.binding:
                 button = tr("Отправить ответ", "Send reply")
             else:
                 button = tr("Отправить в очередь", "Add to queue")
@@ -124,6 +129,21 @@ class Card:
             rows.append([(tr("‹ Сначала", "‹ Start over"), prefix + "reset")])
         return "\n".join(lines), rows
 
+    async def pending_turn(self, bot):
+        turns = (await bot.codex.turns(self.tid))["data"]
+        if turns and turns[0]["id"] == self.turn and pending(turns[0], self.questions):
+            return turns[0]
+
+    async def can_follow_up(self, bot):
+        if self.rpc or self.blocking or not self.binding or self.followup:
+            return False
+        try:
+            turn = await self.pending_turn(bot)
+            return (turn is not None and turn.get("status") == "completed"
+                    and self.tid not in await active_sessions())
+        except (OSError, Rejected, ValueError, KeyError):
+            return False
+
     async def deliver(self, bot):
         codex = bot.codex
         if self.rpc:
@@ -131,13 +151,16 @@ class Card:
                       "answers": {q["id"]: answer for q, answer in zip(self.questions, self.answers)}}
             result = await request(self.binding[0], packet)
             return tr("✓ Ответ передан в Codex.", "✓ Reply sent to Codex.") if result.get("ok") else stale()
-        turns = (await codex.turns(self.tid))["data"]
-        if not turns or turns[0]["id"] != self.turn or not pending(turns[0], self.questions):
+        turn = await self.pending_turn(bot)
+        if not turn:
             return stale()
         current = (await active_sessions()).get(self.tid)
-        if current != self.binding:
+        if self.followup:
+            if current or turn.get("status") != "completed":
+                return stale()
+        elif current != self.binding or (self.binding and turn.get("status") == "completed"):
             return stale()
-        if not self.binding:
+        if self.followup or not self.binding:
             # This route is offered only by a separate, explicitly labelled queue button.
             # This text goes to the model. Changing UI language must not change its input.
             text = "\n".join(f"Ответ на вопрос «{q['title']}» — {a}"
@@ -178,6 +201,7 @@ class Inbox:
     async def show(self, card, reply=None):
         card.topic, card.mid = await self.bot.post(card.tid, *card.format(), reply=reply)
         self.reopen.discard((card.tid, card.event))
+        self.bot.s.mark_form(card.tid, card.topic, card.mid)
         self.cards[card.key] = card
         return card.topic, card.mid, int(time.time()), False
 
@@ -195,6 +219,9 @@ class Inbox:
         for key, card in list(self.cards.items()):
             if card.expires <= time.time():
                 self.cards.pop(key, None)
+        for topic, (key, deadline, _) in list(self.typing.items()):
+            if deadline <= time.time() or key not in self.cards:
+                self.typing.pop(topic, None)
         store = self.bot.s
         if not store.get("relay", True):
             return
@@ -220,9 +247,22 @@ class Inbox:
                 card = Card(tid, turn, fields, (path, turn), raw["key"], raw["isBlocking"], event=key)
                 store.mark(tid, key, await self.show(card))
 
+    async def offer_followup(self, card):
+        # A double tap on a live reply must never confirm a new task.
+        self.cards.pop(card.key, None)
+        card.key = secrets.token_hex(8)
+        card.followup = True
+        self.cards[card.key] = card
+        card.mid = await self.bot.tg.panel(card.topic, *card.format())
+        self.bot.s.mark_form(card.tid, card.topic, card.mid)
+
     async def edit(self, card):
-        card.mid = await self.bot.tg.panel(card.topic, *card.format(), card.mid)
         self.typing.pop(card.topic, None)
+        if len(card.answers) == len(card.questions) and await card.can_follow_up(self.bot):
+            await self.offer_followup(card)
+        else:
+            card.mid = await self.bot.tg.panel(card.topic, *card.format(), card.mid)
+            self.bot.s.mark_form(card.tid, card.topic, card.mid)
 
     async def tap(self, row, data, mid):
         fields = data.split(":", 3)
@@ -255,6 +295,9 @@ class Inbox:
                 result = await card.deliver(self.bot)
             except (OSError, Rejected, ValueError, KeyError):
                 result = unknown()
+            if result == stale() and await card.can_follow_up(self.bot):
+                await self.offer_followup(card)
+                return
             summary = "\n\n".join(literal(shorten(safe(q["title"]), 180)) + "\n> " + literal(shorten(safe(a), 320))
                                      for q, a in zip(card.questions, card.answers))
             await self.bot.tg.panel(topic, "**" + result + "**\n\n" + summary, CONTROLS, card.mid)
@@ -263,12 +306,16 @@ class Inbox:
             q = card.questions[len(card.answers)]
             opts = q.get("options") or []
             if op == "text" and q.get("free", True):
-                self.typing[topic] = (key, time.time() + 600)
-                prompt = tr("**Свой ответ**\n\nПришлите текст в эту тему в течение 10 минут. "
-                            "Перед отправкой в Codex вы сможете его проверить.",
-                            "**Write a reply**\n\nSend your text in this topic within 10 minutes. "
-                            "You can review it before sending it to Codex.")
-                await self.bot.tg.send(topic, prompt, quiet=True)
+                prompt = tr("**Свой ответ**\n\nПришлите текст сюда в течение 10 минут. Перед отправкой вы сможете его проверить.",
+                            "**Write a reply**\n\nSend your text here within 10 minutes. You can review it before sending.")
+                if card.binding and not card.rpc:
+                    prompt += tr("\n\nЗадача продолжает выполняться. Если она завершится, можно будет отправить ответ следом.",
+                                 "\n\nThe task is still running. If it finishes, you can send your reply as a follow-up.")
+                prompt_id = await self.bot.tg.send(topic, prompt, quiet=True)
+                self.bot.s.mark_form(card.tid, topic, prompt_id)
+                deadline = time.time() + 600
+                card.expires = max(card.expires, deadline)
+                self.typing[topic] = (key, deadline, prompt_id)
                 return
             if not op.isdecimal() or int(op) >= len(opts):
                 return
@@ -277,15 +324,21 @@ class Inbox:
 
     async def text(self, row, msg):
         topic = row["topic"]
-        target = self.typing.pop(topic, None)
+        target = self.typing.get(topic)
         reply = msg.get("reply_to_message") or {}
         card = None
-        if reply:
-            card = next((c for c in self.cards.values() if c.topic == topic and
-                         c.mid == reply.get("message_id") and reply.get("from", {}).get("id") == self.bot.tg.bot_id), None)
-        elif target and target[1] > time.time():
+        if reply and reply.get("from", {}).get("id") != self.bot.tg.bot_id:
+            return False
+        if target and target[1] > time.time() and (not reply or reply.get("message_id") == target[2]):
             card = self.cards.get(target[0])
+        elif reply:
+            card = next((c for c in self.cards.values() if c.topic == topic and
+                         c.mid == reply.get("message_id")), None)
         if not card or card.tid != row["tid"] or card.topic != topic or card.expires <= time.time():
+            if reply and self.bot.s.was_form(row["tid"], topic, reply.get("message_id")):
+                await self.bot.tg.send(topic, tr("Это приглашение устарело. Ответ не отправлен. Проверьте последний вопрос или начните новый диалог через /new.",
+                                                 "This prompt expired. Your reply was not sent. Check the latest question or start a new chat with /new."), quiet=True)
+                return True
             return False
         step = len(card.answers)
         if (step >= len(card.questions) or not card.questions[step].get("free", True)
